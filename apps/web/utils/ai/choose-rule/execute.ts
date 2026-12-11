@@ -1,7 +1,8 @@
 import { runActionFunction } from "@/utils/ai/actions";
 import prisma from "@/utils/prisma";
-import type { Prisma } from "@/generated/prisma/client";
+import type { ExecutedAction, Prisma } from "@/generated/prisma/client";
 import {
+  ActionApprovalStatus,
   ActionType,
   ExecutedActionStatus,
   ExecutedRuleStatus,
@@ -11,7 +12,10 @@ import type { ParsedMessage } from "@/utils/types";
 import { updateExecutedActionWithDraftId } from "@/utils/ai/choose-rule/draft-management";
 import type { EmailProvider } from "@/utils/email/types";
 import { logErrorWithDedupe } from "@/utils/log-error-with-dedupe";
-import type { ActionExecutionEmailAccount } from "@/utils/ai/types";
+import type {
+  ActionExecutionEmailAccount,
+  ExecutedRuleForAction,
+} from "@/utils/ai/types";
 import { shouldSkipAutomatedArchiveForSender } from "@/utils/ai/automated-archive-exception";
 import { flushLoggerSafely } from "@/utils/logger-flush";
 import {
@@ -34,6 +38,18 @@ type ActionFailure = {
   errorCode: string;
   errorMessage: string;
 };
+
+type ActionItemOutcome =
+  | {
+      status:
+        | typeof ExecutedActionStatus.SUCCEEDED
+        | typeof ExecutedActionStatus.SKIPPED;
+    }
+  | {
+      status: typeof ExecutedActionStatus.FAILED;
+      errorCode: string;
+      errorMessage: string;
+    };
 
 export async function executeAct({
   client,
@@ -59,98 +75,27 @@ export async function executeAct({
   const actionFailures: ActionFailure[] = [];
 
   for (const action of executedRule.actionItems) {
+    // Runs later, if the user approves it from the approval queue.
+    if (action.approvalStatus === ActionApprovalStatus.PENDING) continue;
+
     try {
-      if (
-        shouldSkipAutomatedArchiveForSender({
-          actionType: action.type,
-          from: message.headers.from,
-        })
-      ) {
-        log.info("Skipping automated archive for protected company sender", {
-          actionId: action.id,
-        });
-        await persistExecutedActionOutcome({
-          actionId: action.id,
-          status: ExecutedActionStatus.SKIPPED,
-          error: null,
-          logger: log,
-        });
-        continue;
-      }
-
-      if (isSendingActionType(action.type)) {
-        await prisma.executedAction.update({
-          where: { id: action.id },
-          data: { executionStartedAt: new Date() },
-        });
-      }
-
-      const actionResult = await runActionFunction({
+      const outcome = await executeActionItem({
         client,
-        email: message,
         action,
-        emailAccount,
         executedRule,
+        emailAccount,
+        message,
         logger: log,
       });
 
-      if (isActionResultSkipped(actionResult)) {
-        await persistExecutedActionOutcome({
-          actionId: action.id,
-          status: ExecutedActionStatus.SKIPPED,
-          error: null,
-          logger: log,
-        });
-        continue;
-      }
-
-      const actionResultError = getActionResultError(action.type, actionResult);
-      if (actionResultError) {
+      if (outcome.status === ExecutedActionStatus.FAILED) {
         actionFailures.push({
           type: action.type,
-          errorCode: actionResultError.code,
-          errorMessage: actionResultError.message,
-        });
-        await persistExecutedActionOutcome({
-          actionId: action.id,
-          status: ExecutedActionStatus.FAILED,
-          error: actionResultError,
-          logger: log,
-        });
-      } else {
-        await persistExecutedActionOutcome({
-          actionId: action.id,
-          status: ExecutedActionStatus.SUCCEEDED,
-          error: null,
-          sentMessageIds: getSentMessageIds(actionResult),
-          logger: log,
-        });
-      }
-
-      const draftId =
-        action.type === ActionType.DRAFT_EMAIL
-          ? getDraftId(actionResult)
-          : null;
-
-      if (draftId) {
-        await updateExecutedActionWithDraftId({
-          actionId: action.id,
-          draftId,
-          logger,
-        });
-      } else if (action.type === ActionType.DRAFT_EMAIL) {
-        log.warn("Draft action completed without a draft ID", {
-          actionId: action.id,
+          errorCode: outcome.errorCode,
+          errorMessage: outcome.errorMessage,
         });
       }
     } catch (error) {
-      await persistExecutedActionOutcome({
-        actionId: action.id,
-        status: ExecutedActionStatus.FAILED,
-        error: normalizeActionExecutionError(error),
-        sentMessageIds: getSentMessageIds(error),
-        logger: log,
-      });
       await logErrorWithDedupe({
         logger: log,
         message: "Error executing action",
@@ -202,6 +147,121 @@ export async function executeAct({
     executedRuleId: executedRule.id,
   });
   return ExecutedRuleStatus.APPLIED;
+}
+
+// Runs one action of an executed rule and records its outcome on the action.
+// A thrown error is recorded as FAILED, with any messages it already sent, and
+// then rethrown.
+export async function executeActionItem({
+  client,
+  action,
+  executedRule,
+  emailAccount,
+  message,
+  logger,
+}: {
+  client: EmailProvider;
+  action: ExecutedAction;
+  executedRule: ExecutedRuleForAction;
+  message: ParsedMessage;
+  emailAccount: ActionExecutionEmailAccount;
+  logger: Logger;
+}): Promise<ActionItemOutcome> {
+  try {
+    if (
+      shouldSkipAutomatedArchiveForSender({
+        actionType: action.type,
+        from: message.headers.from,
+      })
+    ) {
+      logger.info("Skipping automated archive for protected company sender", {
+        actionId: action.id,
+      });
+      await persistExecutedActionOutcome({
+        actionId: action.id,
+        status: ExecutedActionStatus.SKIPPED,
+        error: null,
+        logger,
+      });
+      return { status: ExecutedActionStatus.SKIPPED };
+    }
+
+    if (isSendingActionType(action.type)) {
+      await prisma.executedAction.update({
+        where: { id: action.id },
+        data: { executionStartedAt: new Date() },
+      });
+    }
+
+    const actionResult = await runActionFunction({
+      client,
+      email: message,
+      action,
+      emailAccount,
+      executedRule,
+      logger,
+    });
+
+    if (isActionResultSkipped(actionResult)) {
+      await persistExecutedActionOutcome({
+        actionId: action.id,
+        status: ExecutedActionStatus.SKIPPED,
+        error: null,
+        logger,
+      });
+      return { status: ExecutedActionStatus.SKIPPED };
+    }
+
+    const actionResultError = getActionResultError(action.type, actionResult);
+    if (actionResultError) {
+      await persistExecutedActionOutcome({
+        actionId: action.id,
+        status: ExecutedActionStatus.FAILED,
+        error: actionResultError,
+        logger,
+      });
+    } else {
+      await persistExecutedActionOutcome({
+        actionId: action.id,
+        status: ExecutedActionStatus.SUCCEEDED,
+        error: null,
+        sentMessageIds: getSentMessageIds(actionResult),
+        logger,
+      });
+    }
+
+    const draftId =
+      action.type === ActionType.DRAFT_EMAIL ? getDraftId(actionResult) : null;
+
+    if (draftId) {
+      await updateExecutedActionWithDraftId({
+        actionId: action.id,
+        draftId,
+        logger,
+      });
+    } else if (action.type === ActionType.DRAFT_EMAIL) {
+      logger.warn("Draft action completed without a draft ID", {
+        actionId: action.id,
+      });
+    }
+
+    return actionResultError
+      ? {
+          status: ExecutedActionStatus.FAILED,
+          errorCode: actionResultError.code,
+          errorMessage: actionResultError.message,
+        }
+      : { status: ExecutedActionStatus.SUCCEEDED };
+  } catch (error) {
+    await persistExecutedActionOutcome({
+      actionId: action.id,
+      status: ExecutedActionStatus.FAILED,
+      error: normalizeActionExecutionError(error),
+      sentMessageIds: getSentMessageIds(error),
+      logger,
+    });
+    throw error;
+  }
 }
 
 async function updateExecutedRuleOrThrow({

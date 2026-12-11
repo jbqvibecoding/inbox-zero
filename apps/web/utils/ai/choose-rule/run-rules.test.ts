@@ -31,6 +31,7 @@ import {
 import { findMatchingRules } from "@/utils/ai/choose-rule/match-rules";
 import { getActionItemsWithAiArgs } from "@/utils/ai/choose-rule/choose-args";
 import { executeAct } from "@/utils/ai/choose-rule/execute";
+import { scheduleDelayedActions } from "@/utils/scheduled-actions/scheduler";
 import { determineConversationStatus } from "@/utils/reply-tracker/handle-conversation-status";
 import { isDraftReplyActionType } from "@/utils/actions/draft-reply";
 
@@ -844,6 +845,54 @@ describe("runRules saved delays on actions that can't be delayed", () => {
 
     expect(executeAct).toHaveBeenCalled();
     expect(results[0]?.status).toBe(ExecutedRuleStatus.APPLIED);
+  });
+});
+
+describe("runRules actions that wait for approval", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("stores the action as pending and never schedules it", async () => {
+    const forwardAction = getAction({
+      id: "forward-action-1",
+      type: ActionType.FORWARD,
+      to: "accountant@example.com",
+      delayInMinutes: 30,
+      requireApproval: true,
+    });
+    const labelAction = getAction({
+      id: "label-action-1",
+      type: ActionType.LABEL,
+      label: "Invoices",
+    });
+    const invoiceRule = createRule("invoice-rule", null, [
+      forwardAction,
+      labelAction,
+    ]);
+
+    mockMatchingRules([{ rule: invoiceRule, matchReasons: [] }]);
+    prisma.executedRule.findFirst.mockResolvedValue(null);
+    vi.mocked(getActionItemsWithAiArgs).mockResolvedValue([
+      forwardAction,
+      labelAction,
+    ] as any);
+    vi.mocked(executeAct).mockResolvedValue(ExecutedRuleStatus.APPLIED);
+    const createSpy = mockExecutedRuleCreate({ rule: invoiceRule });
+
+    await runRulesWithDefaults({ rules: [invoiceRule] });
+
+    expect(scheduleDelayedActions).not.toHaveBeenCalled();
+    expect(getCreatedActionItems(createSpy)).toEqual([
+      expect.objectContaining({
+        type: ActionType.FORWARD,
+        approvalStatus: "PENDING",
+      }),
+      expect.objectContaining({
+        type: ActionType.LABEL,
+        approvalStatus: null,
+      }),
+    ]);
   });
 });
 

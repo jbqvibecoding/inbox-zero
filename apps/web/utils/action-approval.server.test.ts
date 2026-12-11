@@ -1,0 +1,281 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import prisma from "@/utils/__mocks__/prisma";
+import {
+  ActionApprovalStatus,
+  ActionType,
+  ExecutedActionStatus,
+} from "@/generated/prisma/enums";
+import { createEmailProvider } from "@/utils/email/provider";
+import { runActionFunction } from "@/utils/ai/actions";
+import { createTestLogger } from "@/__tests__/helpers";
+import { ONE_DAY_MS } from "@/utils/date";
+import {
+  approvePendingAction,
+  rejectPendingAction,
+} from "@/utils/action-approval.server";
+
+vi.mock("@/utils/prisma");
+vi.mock("@/utils/email/provider", () => ({
+  createEmailProvider: vi.fn(),
+}));
+vi.mock("@/utils/ai/actions", () => ({
+  runActionFunction: vi.fn(),
+}));
+
+const logger = createTestLogger();
+const emailAccount = {
+  id: "email-account-1",
+  email: "user@example.com",
+  userId: "user-1",
+};
+const incomingMessage = {
+  id: "message-1",
+  threadId: "thread-1",
+  internalDate: "1767268800000", // 2026-01-01T12:00:00Z
+  labelIds: ["INBOX"],
+  headers: {
+    from: "sender@example.com",
+    to: "user@example.com",
+    subject: "Invoice",
+    date: "Thu, 1 Jan 2026 12:00:00 +0000",
+  },
+};
+
+const client = {
+  getMessage: vi.fn(),
+  getThreadMessages: vi.fn(),
+  isSentMessage: vi.fn((message: { labelIds?: string[] }) =>
+    Boolean(message.labelIds?.includes("SENT")),
+  ),
+};
+
+describe("approvePendingAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(createEmailProvider).mockResolvedValue(client as never);
+    client.getMessage.mockResolvedValue(incomingMessage);
+    client.getThreadMessages.mockResolvedValue([incomingMessage]);
+    prisma.executedAction.updateMany.mockResolvedValue({ count: 1 });
+    vi.mocked(runActionFunction).mockResolvedValue({ success: true });
+  });
+
+  it("runs the action the user approved", async () => {
+    prisma.executedAction.findFirst.mockResolvedValue(pendingAction() as never);
+
+    const outcome = await approve();
+
+    expect(outcome).toBe(ExecutedActionStatus.SUCCEEDED);
+    expect(runActionFunction).toHaveBeenCalledTimes(1);
+    expect(runActionFunction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: expect.objectContaining({
+          type: ActionType.FORWARD,
+          to: "accountant@example.com",
+        }),
+      }),
+    );
+    expect(prisma.executedAction.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          approvalStatus: ActionApprovalStatus.APPROVED,
+        }),
+      }),
+    );
+  });
+
+  it("does not run the action when another request decided it first", async () => {
+    prisma.executedAction.findFirst.mockResolvedValue(pendingAction() as never);
+    prisma.executedAction.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(approve()).rejects.toThrow("no longer waiting for approval");
+
+    expect(runActionFunction).not.toHaveBeenCalled();
+  });
+
+  it("refuses an action that is not waiting for approval", async () => {
+    prisma.executedAction.findFirst.mockResolvedValue(null);
+
+    await expect(approve()).rejects.toThrow("no longer waiting for approval");
+
+    expect(runActionFunction).not.toHaveBeenCalled();
+  });
+
+  it("expires an approval older than seven days without running it", async () => {
+    prisma.executedAction.findFirst.mockResolvedValue(
+      pendingAction({
+        createdAt: new Date(Date.now() - 8 * ONE_DAY_MS),
+      }) as never,
+    );
+
+    const outcome = await approve();
+
+    expect(outcome).toBe("EXPIRED");
+    expect(runActionFunction).not.toHaveBeenCalled();
+    expect(prisma.executedAction.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          approvalStatus: ActionApprovalStatus.EXPIRED,
+        }),
+      }),
+    );
+  });
+
+  it("skips the action when the email no longer exists", async () => {
+    prisma.executedAction.findFirst.mockResolvedValue(pendingAction() as never);
+    client.getMessage.mockRejectedValue(
+      new Error("Requested entity was not found."),
+    );
+
+    const outcome = await approve();
+
+    expect(outcome).toBe("EMAIL_MISSING");
+    expect(runActionFunction).not.toHaveBeenCalled();
+    expect(prisma.executedAction.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          executionStatus: ExecutedActionStatus.SKIPPED,
+        }),
+      }),
+    );
+  });
+
+  it("does not send a reply once the user has replied in the thread", async () => {
+    prisma.executedAction.findFirst.mockResolvedValue(
+      pendingAction({ type: ActionType.REPLY, to: null }) as never,
+    );
+    client.getThreadMessages.mockResolvedValue([
+      incomingMessage,
+      sentMessage({ id: "message-2", internalDate: "1767272400000" }), // 1h later
+    ]);
+
+    const outcome = await approve();
+
+    expect(outcome).toBe("ALREADY_REPLIED");
+    expect(runActionFunction).not.toHaveBeenCalled();
+    expect(prisma.executedAction.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          approvalStatus: ActionApprovalStatus.EXPIRED,
+        }),
+      }),
+    );
+  });
+
+  it("sends a reply when the user's messages in the thread came before the email", async () => {
+    prisma.executedAction.findFirst.mockResolvedValue(
+      pendingAction({ type: ActionType.REPLY, to: null }) as never,
+    );
+    client.getThreadMessages.mockResolvedValue([
+      sentMessage({ id: "message-0", internalDate: "1767265200000" }), // 1h earlier
+      incomingMessage,
+    ]);
+
+    const outcome = await approve();
+
+    expect(outcome).toBe(ExecutedActionStatus.SUCCEEDED);
+    expect(runActionFunction).toHaveBeenCalledTimes(1);
+  });
+
+  it("records a failure when the approved action throws", async () => {
+    prisma.executedAction.findFirst.mockResolvedValue(pendingAction() as never);
+    vi.mocked(runActionFunction).mockRejectedValue(new Error("Gmail is down"));
+
+    const outcome = await approve();
+
+    expect(outcome).toBe(ExecutedActionStatus.FAILED);
+    expect(prisma.executedAction.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          executionStatus: ExecutedActionStatus.FAILED,
+        }),
+      }),
+    );
+  });
+});
+
+describe("rejectPendingAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("marks the action rejected without running it", async () => {
+    prisma.executedAction.updateMany.mockResolvedValue({ count: 1 });
+
+    await rejectPendingAction({
+      executedActionId: "executed-action-1",
+      emailAccountId: emailAccount.id,
+    });
+
+    expect(prisma.executedAction.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          approvalStatus: ActionApprovalStatus.REJECTED,
+        }),
+      }),
+    );
+    expect(runActionFunction).not.toHaveBeenCalled();
+  });
+
+  it("refuses an action that was already decided", async () => {
+    prisma.executedAction.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      rejectPendingAction({
+        executedActionId: "executed-action-1",
+        emailAccountId: emailAccount.id,
+      }),
+    ).rejects.toThrow("no longer waiting for approval");
+  });
+});
+
+function approve() {
+  return approvePendingAction({
+    executedActionId: "executed-action-1",
+    emailAccount,
+    provider: "google",
+    logger,
+  });
+}
+
+function pendingAction(
+  overrides: Partial<{
+    type: ActionType;
+    to: string | null;
+    createdAt: Date;
+  }> = {},
+) {
+  return {
+    id: "executed-action-1",
+    type: ActionType.FORWARD,
+    to: "accountant@example.com",
+    approvalStatus: ActionApprovalStatus.PENDING,
+    createdAt: new Date(),
+    executedRule: {
+      id: "executed-rule-1",
+      ruleId: "rule-1",
+      messageId: incomingMessage.id,
+      threadId: incomingMessage.threadId,
+      emailAccountId: emailAccount.id,
+      automated: true,
+      reason: null,
+      createdAt: new Date(),
+    },
+    ...overrides,
+  };
+}
+
+function sentMessage({
+  id,
+  internalDate,
+}: {
+  id: string;
+  internalDate: string;
+}) {
+  return {
+    ...incomingMessage,
+    id,
+    internalDate,
+    labelIds: ["SENT"],
+    headers: { ...incomingMessage.headers, from: "user@example.com" },
+  };
+}

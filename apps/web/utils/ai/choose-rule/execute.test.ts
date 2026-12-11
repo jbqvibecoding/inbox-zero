@@ -360,6 +360,41 @@ describe("executeAct", () => {
     });
   });
 
+  it("leaves actions waiting for approval unrun and still applies the rule", async () => {
+    mockRunActionFunction.mockResolvedValueOnce({ success: true });
+
+    const executedRule = {
+      ...baseExecutedRule,
+      actionItems: [
+        { id: "action-1", type: ActionType.LABEL },
+        {
+          id: "action-2",
+          type: ActionType.FORWARD,
+          approvalStatus: "PENDING",
+        },
+      ],
+    } as any;
+
+    const result = await executeAct({
+      client: mockClient,
+      executedRule,
+      message,
+      emailAccount,
+      logger,
+    });
+
+    expect(result).toBe(ExecutedRuleStatus.APPLIED);
+    expect(mockRunActionFunction).toHaveBeenCalledTimes(1);
+    expect(mockRunActionFunction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: expect.objectContaining({ id: "action-1" }),
+      }),
+    );
+    expect(mockExecutedActionUpdate).not.toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: "action-2" } }),
+    );
+  });
+
   it("does not report APPLIED when persisting the final status fails", async () => {
     mockRunActionFunction.mockResolvedValueOnce({ success: true });
     mockExecutedRuleUpdate.mockRejectedValueOnce(new Error("db unavailable"));

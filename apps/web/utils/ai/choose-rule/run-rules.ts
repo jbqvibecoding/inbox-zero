@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { canActionBeDelayed } from "@/utils/delayed-actions";
 import type { ParsedMessage, RuleWithActions } from "@/utils/types";
 import {
+  ActionApprovalStatus,
   ActionType,
   ExecutedRuleStatus,
   GroupItemSource,
@@ -23,6 +24,7 @@ import type {
 } from "@/utils/ai/choose-rule/types";
 import { serializeMatchReasons } from "@/utils/ai/choose-rule/types";
 import { sanitizeActionFields } from "@/utils/action-item";
+import { shouldHoldForApproval } from "@/utils/action-approval";
 import { extractEmailAddress } from "@/utils/email";
 import { filterNullProperties } from "@/utils";
 import { analyzeSenderPattern } from "@/utils/ai/choose-rule/analyze-sender-pattern";
@@ -446,7 +448,10 @@ async function executeMatchedRule(
 
   // The scheduler skips non-delayable types, so a delay stored on one (e.g.
   // from older rule data) would silently drop the action. Run it now instead.
+  // An action that waits for approval is stored now and never scheduled, so a
+  // timer can't run it without the user's approval.
   const { immediateActions, delayedActions } = groupBy(actionItems, (item) =>
+    !shouldHoldForApproval(item) &&
     item.delayInMinutes != null &&
     item.delayInMinutes > 0 &&
     canActionBeDelayed(item.type)
@@ -482,6 +487,9 @@ async function executeMatchedRule(
                   } = sanitizeActionFields(item);
                   return {
                     ...executedActionFields,
+                    approvalStatus: shouldHoldForApproval(item)
+                      ? ActionApprovalStatus.PENDING
+                      : null,
                     staticAttachments:
                       item.staticAttachments != null
                         ? (item.staticAttachments as Prisma.InputJsonValue)
