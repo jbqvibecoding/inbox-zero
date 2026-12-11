@@ -52,7 +52,7 @@ export function inheritApprovalSettings<
 >(
   actions: T[],
   existingActions: { type: ActionType; requireApproval: boolean }[],
-): (T & { requireApproval: boolean })[] {
+): (Omit<T, "requireApproval"> & { requireApproval: boolean })[] {
   const typesRequiringApproval = new Set(
     existingActions
       .filter((action) => action.requireApproval)

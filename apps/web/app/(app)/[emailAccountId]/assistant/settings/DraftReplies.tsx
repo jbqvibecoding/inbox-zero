@@ -88,6 +88,7 @@ export function useDraftReplies() {
                       bcc: null,
                       url: null,
                       delayInMinutes: null,
+                      requireApproval: false,
                       folderName: null,
                       folderId: null,
                       messagingChannelId: null,
