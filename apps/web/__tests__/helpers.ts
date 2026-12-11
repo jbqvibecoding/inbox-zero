@@ -354,6 +354,7 @@ export function getAction(overrides: Partial<Action> = {}): Action {
     folderId: null,
     messagingChannelId: null,
     delayInMinutes: null,
+    requireApproval: false,
     staticAttachments: null,
     ...overrides,
   };

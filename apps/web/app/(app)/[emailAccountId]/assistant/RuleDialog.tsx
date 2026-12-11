@@ -204,6 +204,7 @@ function transformRuleForDuplication(
       folderName: action.folderName ? { value: action.folderName } : undefined,
       folderId: action.folderId ? { value: action.folderId } : undefined,
       delayInMinutes: action.delayInMinutes || undefined,
+      requireApproval: action.requireApproval,
     })),
   };
 }

@@ -174,6 +174,8 @@ export type RuleAction = {
   type: ActionType;
   fields?: RuleActionFields | null;
   delayInMinutes?: number | null;
+  // Set only by the web rule editor; deliberately absent from the LLM schema below.
+  requireApproval?: boolean | null;
 };
 
 export const createRuleActionSchema = (

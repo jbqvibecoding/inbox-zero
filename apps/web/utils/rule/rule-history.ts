@@ -46,6 +46,7 @@ export async function createRuleHistory({
     folderName: action.folderName,
     folderId: action.folderId,
     delayInMinutes: action.delayInMinutes,
+    requireApproval: action.requireApproval,
     staticAttachments: action.staticAttachments,
   }));
 

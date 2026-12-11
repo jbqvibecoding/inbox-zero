@@ -43,6 +43,10 @@ import {
 } from "@/utils/mcp/tool-specs";
 import { assertNoSenderOnlyOverlap } from "@/utils/rule/sender-scope-overlap";
 import { canActionBeDelayed } from "@/utils/delayed-actions";
+import {
+  inheritApprovalSettings,
+  shouldHoldForApproval,
+} from "@/utils/action-approval";
 import { isIntegrationActionEnabledForEmailAccountId } from "@/utils/integration-action.server";
 
 export type RuleActionCreateData = Omit<
@@ -281,7 +285,7 @@ export async function replaceRuleWithResolvedActions({
     where: { id: ruleId, emailAccountId },
     select: {
       ...RULE_SCOPE_SELECT,
-      actions: { select: { type: true } },
+      actions: { select: { type: true, requireApproval: true } },
     },
   });
 
@@ -320,7 +324,10 @@ export async function replaceRuleWithResolvedActions({
       actions: {
         deleteMany: getReplaceableRuleActionsWhere(),
         createMany: {
-          data: addNestedActionOwnershipToInputs(actions, emailAccountId),
+          data: addNestedActionOwnershipToInputs(
+            inheritApprovalSettings(actions, existingRule?.actions ?? []),
+            emailAccountId,
+          ),
         },
       },
     },
@@ -571,7 +578,7 @@ export async function updateRuleActions({
     where: { id: ruleId, emailAccountId },
     select: {
       from: true,
-      actions: { select: { type: true } },
+      actions: { select: { type: true, requireApproval: true } },
     },
   });
 
@@ -601,7 +608,10 @@ export async function updateRuleActions({
       actions: {
         deleteMany: getReplaceableRuleActionsWhere(),
         createMany: {
-          data: addNestedActionOwnershipToInputs(mappedActions, emailAccountId),
+          data: addNestedActionOwnershipToInputs(
+            inheritApprovalSettings(mappedActions, existingRule.actions),
+            emailAccountId,
+          ),
         },
       },
     },
@@ -799,6 +809,7 @@ async function mapActionFields(
           folderId,
         }),
         delayInMinutes: a.delayInMinutes,
+        requireApproval: a.requireApproval ?? undefined,
         staticAttachments:
           (a as { staticAttachments?: AttachmentSourceInput[] | null })
             .staticAttachments ?? undefined,
@@ -1010,12 +1021,16 @@ function addNestedActionOwnershipToInputs(
   emailAccountId: string,
 ): Prisma.ActionCreateManyRuleInput[] {
   return actions.map((action) => {
-    const actionWithSupportedDelay = canActionBeDelayed(action.type)
-      ? action
-      : { ...action, delayInMinutes: null };
+    const requireApproval = shouldHoldForApproval(action);
+    // An action held for approval runs when the user approves it, so a delay
+    // on it would never apply.
+    const delayInMinutes =
+      requireApproval || !canActionBeDelayed(action.type)
+        ? null
+        : action.delayInMinutes;
 
     return addNestedActionOwnershipToInput(
-      actionWithSupportedDelay,
+      { ...action, requireApproval, delayInMinutes },
       emailAccountId,
     );
   });

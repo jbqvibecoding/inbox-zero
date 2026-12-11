@@ -17,6 +17,7 @@ import {
 import { addMissingRecipientIssue } from "@/utils/rule/recipient-validation";
 import { attachmentSourceInputSchema } from "@/utils/attachments/source-schema";
 import { addDisabledRuleActionIssue } from "@/utils/rule-action-feature-gates";
+import { canActionRequireApproval } from "@/utils/action-approval";
 
 export const delayInMinutesSchema = z
   .number()
@@ -120,6 +121,7 @@ const zodAction = z
     folderName: zodField,
     folderId: zodField,
     delayInMinutes: delayInMinutesSchema,
+    requireApproval: z.boolean().nullish(),
     staticAttachments: z.array(attachmentSourceInputSchema).optional(),
     integrationName: z.string().nullish(),
     integrationToolName: z.string().nullish(),
@@ -218,6 +220,19 @@ const zodAction = z
       integrationArgs: data.integrationArgs,
       ctx,
     });
+
+    if (
+      data.requireApproval &&
+      data.delayInMinutes &&
+      canActionRequireApproval(data.type)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          "An action that waits for your approval can't also have a delay",
+        path: ["delayInMinutes"],
+      });
+    }
   });
 
 export const createRuleBody = z.object({
@@ -369,6 +384,7 @@ const importedAction = z
     folderName: z.string().nullish(),
     url: z.string().nullish(),
     delayInMinutes: delayInMinutesSchema,
+    requireApproval: z.boolean().nullish(),
     integrationName: z.string().nullish(),
     integrationToolName: z.string().nullish(),
     integrationArgs: zodIntegrationArgs,

@@ -783,6 +783,7 @@ model Action {
   folderName          String?
   folderId            String?
   delayInMinutes      Int?
+  requireApproval     Boolean @default(false) // Hold the action for the user's approval instead of running it; see utils/action-approval.ts
   staticAttachments   Json? // AttachmentSourceInput[] — explicit files to attach for email actions
   integrationName     String?
   integrationToolName String?
@@ -872,6 +873,8 @@ model ExecutedAction {
   messagingMessageId     String?
   messagingMessageSentAt DateTime?
   messagingMessageStatus MessagingMessageStatus?
+  approvalStatus         ActionApprovalStatus? // Null when the action ran without asking
+  approvalDecidedAt      DateTime?
 
   // optional extra fields to be used with the action
   label               String?
@@ -908,6 +911,7 @@ model ExecutedAction {
   @@index([messagingChannelId, createdAt])
   @@index([draftStatus, createdAt], map: "ExecutedAction_draftStatus_createdAt_draft_idx", where: raw("\"draftId\" IS NOT NULL"))
   @@index([executedRuleId], map: "ExecutedAction_executedRuleId_draft_idx", where: raw("\"draftId\" IS NOT NULL"))
+  @@index([executedRuleId], map: "ExecutedAction_pending_approval_idx", where: raw("\"approvalStatus\" = 'PENDING'"))
 }
 
 model ScheduledAction {
@@ -2328,6 +2332,13 @@ enum ExecutedActionStatus {
   SUCCEEDED
   FAILED
   SKIPPED
+}
+
+enum ActionApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  EXPIRED
 }
 
 enum GroupItemType {

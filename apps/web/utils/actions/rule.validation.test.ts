@@ -221,6 +221,44 @@ describe("createRuleBody", () => {
       });
     });
 
+    describe("approval", () => {
+      it("rejects an action that both waits for approval and has a delay", () => {
+        const result = createRuleBody.safeParse({
+          ...validRule,
+          actions: [
+            {
+              type: ActionType.FORWARD,
+              to: { value: "forward@example.com" },
+              requireApproval: true,
+              delayInMinutes: 60,
+            },
+          ],
+        });
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.error.issues[0].path).toEqual([
+            "actions",
+            0,
+            "delayInMinutes",
+          ]);
+        }
+      });
+
+      it("accepts an approval flag left on an action type that never asks", () => {
+        const result = createRuleBody.safeParse({
+          ...validRule,
+          actions: [
+            {
+              type: ActionType.ARCHIVE,
+              requireApproval: true,
+              delayInMinutes: 60,
+            },
+          ],
+        });
+        expect(result.success).toBe(true);
+      });
+    });
+
     describe("SEND_EMAIL action", () => {
       it("requires to.value for SEND_EMAIL action", () => {
         const result = createRuleBody.safeParse({

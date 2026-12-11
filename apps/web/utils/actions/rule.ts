@@ -640,6 +640,7 @@ export const copyRulesFromAccountAction = actionClientUser
           folderName: action.folderName,
           folderId: null, // Clear the ID - it's account-specific
           delayInMinutes: action.delayInMinutes,
+          requireApproval: action.requireApproval,
         }));
 
         if (existingRuleId) {
@@ -715,6 +716,7 @@ function mapActionToSanitizedFields(action: {
   folderName?: { value?: string | null } | null;
   folderId?: { value?: string | null } | null;
   delayInMinutes?: number | null;
+  requireApproval?: boolean | null;
   staticAttachments?: AttachmentSourceInput[] | null;
   integrationName?: string | null;
   integrationToolName?: string | null;
@@ -766,6 +768,7 @@ function mapActionToSanitizedFields(action: {
     labelId: sanitized.labelId ?? null,
     folderId: sanitized.folderId ?? null,
     delayInMinutes: sanitized.delayInMinutes ?? null,
+    requireApproval: action.requireApproval ?? null,
     staticAttachments: sanitized.staticAttachments ?? null,
     integrationName: sanitized.integrationName ?? null,
     integrationToolName: sanitized.integrationToolName ?? null,
@@ -1010,6 +1013,7 @@ export const importRulesAction = actionClient
             folderId: null,
             url: action.url,
             delayInMinutes: action.delayInMinutes,
+            requireApproval: action.requireApproval ?? undefined,
             integrationName: action.integrationName,
             integrationToolName: action.integrationToolName,
             integrationArgs: action.integrationArgs ?? undefined,

@@ -369,6 +369,7 @@ describe("outbound action guardrails", () => {
   it("adds action ownership fields when updating messaging actions", async () => {
     prisma.rule.findFirst.mockResolvedValue({
       from: null,
+      actions: [],
     } as any);
     prisma.messagingChannel.findMany.mockResolvedValue([
       { id: MESSAGING_CHANNEL_ID },
@@ -960,6 +961,77 @@ describe("unsupported action delays", () => {
         delayInMinutes: null,
       }),
       expect.objectContaining({ type: ActionType.ARCHIVE, delayInMinutes: 30 }),
+    ]);
+  });
+});
+
+describe("approval settings", () => {
+  beforeEach(resetRuleMocks);
+
+  it("keeps an action waiting for approval when an edit leaves the setting out", async () => {
+    prisma.rule.findFirst.mockResolvedValue({
+      from: null,
+      actions: [{ type: ActionType.FORWARD, requireApproval: true }],
+    } as never);
+    prisma.rule.update.mockResolvedValue({
+      id: RULE_ID,
+      actions: [],
+      group: null,
+    } as never);
+
+    await updateRuleActions({
+      ruleId: RULE_ID,
+      actions: [forwardAction(), archiveAction()],
+      provider: "gmail",
+      emailAccountId: EMAIL_ACCOUNT_ID,
+      logger,
+    });
+
+    const savedActions = (
+      prisma.rule.update.mock.calls[0][0].data.actions as any
+    ).createMany.data;
+    expect(savedActions).toEqual([
+      expect.objectContaining({
+        type: ActionType.FORWARD,
+        requireApproval: true,
+      }),
+      expect.objectContaining({
+        type: ActionType.ARCHIVE,
+        requireApproval: false,
+      }),
+    ]);
+  });
+
+  it("drops a delay added to an action that waits for approval", async () => {
+    prisma.rule.findUnique.mockResolvedValue({
+      groupId: null,
+      actions: [{ type: ActionType.REPLY, requireApproval: true }],
+    } as never);
+    prisma.rule.update.mockResolvedValue({
+      id: RULE_ID,
+      groupId: null,
+      actions: [],
+      group: null,
+    } as never);
+
+    await replaceRuleWithResolvedActions({
+      ruleId: RULE_ID,
+      emailAccountId: EMAIL_ACCOUNT_ID,
+      data: {},
+      actions: [
+        { type: ActionType.REPLY, delayInMinutes: 30 } as ResolvedRuleAction,
+      ],
+    });
+
+    const savedActions = (
+      prisma.rule.update.mock.calls[0][0].data.actions as any
+    ).createMany.data;
+    expect(savedActions).toEqual([
+      expect.objectContaining({
+        type: ActionType.REPLY,
+        requireApproval: true,
+        delayInMinutes: null,
+      }),
     ]);
   });
 });
