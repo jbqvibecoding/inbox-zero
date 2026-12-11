@@ -38,6 +38,7 @@ type GetUserRulesAndSettingsOutput =
                 folderName: string | null;
               }>;
               delayInMinutes?: number | null;
+              requiresApproval?: true;
             }>;
             enabled: boolean;
             runOnThreads: boolean;

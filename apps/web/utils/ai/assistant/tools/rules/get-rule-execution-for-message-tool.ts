@@ -1,7 +1,10 @@
 import { type InferUITool, tool } from "ai";
 import { z } from "zod";
 import type { Logger } from "@/utils/logger";
-import type { ExecutedRuleStatus } from "@/generated/prisma/enums";
+import type {
+  ActionApprovalStatus,
+  ExecutedRuleStatus,
+} from "@/generated/prisma/enums";
 import { serializedMatchMetadataSchema } from "@/utils/ai/assistant/chat-context-validation";
 import prisma from "@/utils/prisma";
 import { trackRuleToolCall } from "./shared";
@@ -57,6 +60,7 @@ type GetRuleExecutionForMessageOutput =
           bcc: string | null;
           url: string | null;
           folderName: string | null;
+          approvalStatus?: ActionApprovalStatus;
         }>;
       }>;
     }
@@ -114,6 +118,7 @@ export const getRuleExecutionForMessageTool = ({
                 bcc: true,
                 url: true,
                 folderName: true,
+                approvalStatus: true,
               },
             },
             rule: {
@@ -146,6 +151,9 @@ export const getRuleExecutionForMessageTool = ({
             bcc: action.bcc,
             url: action.url,
             folderName: action.folderName,
+            ...(action.approvalStatus && {
+              approvalStatus: action.approvalStatus,
+            }),
           })),
         }));
 

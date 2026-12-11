@@ -5,6 +5,7 @@ import {
   MessagingRoutePurpose,
 } from "@/generated/prisma/enums";
 import { filterNullProperties } from "@/utils";
+import { shouldHoldForApproval } from "@/utils/action-approval";
 import { getMessagingProviderName } from "@/utils/messaging/platforms";
 import prisma from "@/utils/prisma";
 
@@ -42,6 +43,7 @@ export type AssistantRuleSnapshot = {
         folderName: string | null;
       }>;
       delayInMinutes?: number | null;
+      requiresApproval?: true;
     }>;
     enabled: boolean;
     runOnThreads: boolean;
@@ -82,6 +84,7 @@ export async function loadAssistantRuleSnapshot({
               url: true,
               folderName: true,
               delayInMinutes: true,
+              requireApproval: true,
             },
           },
         },
@@ -148,6 +151,9 @@ export async function loadAssistantRuleSnapshot({
             folderName: action.folderName,
           }),
           delayInMinutes: action.delayInMinutes,
+          ...(shouldHoldForApproval(action) && {
+            requiresApproval: true as const,
+          }),
         })),
         enabled: rule.enabled,
         runOnThreads: rule.runOnThreads,

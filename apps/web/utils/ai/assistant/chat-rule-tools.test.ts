@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  ActionApprovalStatus,
   ActionType,
+  ExecutedRuleStatus,
   GroupItemType,
   SystemType,
 } from "@/generated/prisma/enums";
@@ -8,6 +10,8 @@ import { createTestLogger } from "@/__tests__/helpers";
 import { createRuleTool } from "./tools/rules/create-rule-tool";
 import { updateRuleTool } from "./tools/rules/update-rule-tool";
 import { deleteRuleTool } from "./tools/rules/delete-rule-tool";
+import { getUserRulesAndSettingsTool } from "./tools/rules/get-user-rules-and-settings-tool";
+import { getRuleExecutionForMessageTool } from "./tools/rules/get-rule-execution-for-message-tool";
 
 const {
   mockCreateRule,
@@ -25,6 +29,9 @@ const {
   mockPrisma: {
     emailAccount: {
       findUnique: vi.fn(),
+    },
+    executedRule: {
+      findMany: vi.fn(),
     },
     rule: {
       findMany: vi.fn(),
@@ -744,6 +751,117 @@ describe("deleteRuleTool", () => {
   });
 });
 
+describe("rule tools show actions that wait for approval", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("tells the assistant which rule actions ask the user first", async () => {
+    mockPrisma.emailAccount.findUnique.mockResolvedValue({
+      about: null,
+      rulesRevision: 1,
+      rules: [
+        {
+          name: "Invoices",
+          instructions: "Invoices from vendors",
+          updatedAt: new Date("2026-04-27T00:00:00.000Z"),
+          from: null,
+          to: null,
+          subject: null,
+          conditionalOperator: null,
+          enabled: true,
+          runOnThreads: true,
+          actions: [
+            {
+              ...emptyActionFields(),
+              type: ActionType.FORWARD,
+              to: "accountant@example.com",
+              requireApproval: true,
+            },
+            {
+              ...emptyActionFields(),
+              type: ActionType.LABEL,
+              label: "Invoices",
+              requireApproval: false,
+            },
+          ],
+        },
+      ],
+      messagingChannels: [],
+    });
+
+    const result = await getUserRulesAndSettingsTool({
+      email: "user@example.com",
+      emailAccountId: "email-account-id",
+      logger,
+    }).execute({});
+
+    expect(result).toMatchObject({
+      rules: [
+        {
+          name: "Invoices",
+          actions: [
+            {
+              type: ActionType.FORWARD,
+              fields: { to: "accountant@example.com" },
+              requiresApproval: true,
+            },
+            { type: ActionType.LABEL, fields: { label: "Invoices" } },
+          ],
+        },
+      ],
+    });
+    if (!("rules" in result)) throw new Error("Expected rules");
+    expect(result.rules?.[0].actions[1]).not.toHaveProperty("requiresApproval");
+  });
+
+  it("reports when a matched action is still waiting for approval", async () => {
+    mockPrisma.executedRule.findMany.mockResolvedValue([
+      {
+        id: "executed-rule-id",
+        ruleId: "rule-id",
+        threadId: "thread-id",
+        createdAt: new Date("2026-04-27T00:00:00.000Z"),
+        status: ExecutedRuleStatus.APPLIED,
+        reason: "Invoice from a vendor",
+        matchMetadata: null,
+        automated: true,
+        actionItems: [
+          {
+            ...emptyActionFields(),
+            type: ActionType.FORWARD,
+            labelId: null,
+            to: "accountant@example.com",
+            approvalStatus: ActionApprovalStatus.PENDING,
+          },
+          {
+            ...emptyActionFields(),
+            type: ActionType.LABEL,
+            labelId: "label-id",
+            label: "Invoices",
+            approvalStatus: null,
+          },
+        ],
+        rule: { id: "rule-id", name: "Invoices" },
+      },
+    ]);
+
+    const result = await getRuleExecutionForMessageTool({
+      email: "user@example.com",
+      emailAccountId: "email-account-id",
+      logger,
+    }).execute({ messageId: "message-id" });
+
+    if (!("executions" in result)) throw new Error("Expected executions");
+    const [forward, label] = result.executions[0].actions;
+    expect(forward).toMatchObject({
+      type: ActionType.FORWARD,
+      approvalStatus: ActionApprovalStatus.PENDING,
+    });
+    expect(label).not.toHaveProperty("approvalStatus");
+  });
+});
+
 function mockAssistantRuleSnapshot(
   rules: Array<{
     name: string;
@@ -826,4 +944,18 @@ function vendorBillingActionsInput() {
       delayInMinutes: null,
     },
   ];
+}
+
+function emptyActionFields() {
+  return {
+    content: null,
+    label: null,
+    to: null,
+    cc: null,
+    bcc: null,
+    subject: null,
+    url: null,
+    folderName: null,
+    delayInMinutes: null,
+  };
 }
