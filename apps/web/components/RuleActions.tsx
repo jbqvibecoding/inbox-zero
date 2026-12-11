@@ -1,6 +1,9 @@
-import { Badge } from "@/components/Badge";
+import { Badge, type Color } from "@/components/Badge";
 import { getActionColor } from "@/components/PlanBadge";
-import type { ActionType } from "@/generated/prisma/enums";
+import type {
+  ActionApprovalStatus,
+  ActionType,
+} from "@/generated/prisma/enums";
 import {
   getActionDisplay,
   getActionIcon,
@@ -25,6 +28,7 @@ export function RuleActions({
     cc?: string | null;
     bcc?: string | null;
     url?: string | null;
+    approvalStatus?: ActionApprovalStatus | null;
   }[];
   provider: string;
   labels: Array<{ id: string; name: string }>;
@@ -45,13 +49,20 @@ export function RuleActions({
 
         return (
           <div key={action.id} className="flex flex-col gap-1">
-            <Badge
-              color={getActionColor(action.type)}
-              className="w-fit max-w-full whitespace-normal break-words"
-            >
-              <Icon className="size-3 shrink-0 mr-1.5" />
-              {getActionDisplay(action, provider, labels)}
-            </Badge>
+            <div className="flex flex-wrap items-center gap-1">
+              <Badge
+                color={getActionColor(action.type)}
+                className="w-fit max-w-full whitespace-normal break-words"
+              >
+                <Icon className="size-3 shrink-0 mr-1.5" />
+                {getActionDisplay(action, provider, labels)}
+              </Badge>
+              {action.approvalStatus && (
+                <Badge color={APPROVAL_BADGES[action.approvalStatus].color}>
+                  {APPROVAL_BADGES[action.approvalStatus].label}
+                </Badge>
+              )}
+            </div>
             {showDetails && fields.length > 0 && (
               <div className="ml-1 space-y-0.5 text-sm text-muted-foreground">
                 {fields.map((field) => (
@@ -71,3 +82,13 @@ export function RuleActions({
     </div>
   );
 }
+
+const APPROVAL_BADGES: Record<
+  ActionApprovalStatus,
+  { label: string; color: Color }
+> = {
+  PENDING: { label: "Waiting for approval", color: "yellow" },
+  APPROVED: { label: "Approved", color: "green" },
+  REJECTED: { label: "Rejected", color: "red" },
+  EXPIRED: { label: "Expired", color: "gray" },
+};

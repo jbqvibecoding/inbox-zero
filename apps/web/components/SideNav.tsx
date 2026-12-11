@@ -68,6 +68,7 @@ import { SidebarCards } from "@/components/sidebar-cards/SidebarCards";
 import { AppSidebarHeader } from "@/components/AppSidebarHeader";
 import { FeedbackSidebarButton } from "@/components/FeedbackDialog";
 import { TEAM_HREF, useTeamNav } from "@/components/team-comments/use-team-nav";
+import { usePendingApprovals } from "@/hooks/usePendingApprovals";
 
 type NavItem = {
   name: string;
@@ -87,6 +88,8 @@ export const useNavigation = () => {
   const showMeetingRecorder = useMeetingRecorderEnabled();
   const showIntegrations = useIntegrationsEnabled();
   const { hasTeam, unreadCount: teamUnreadCount } = useTeamNav();
+  const { data: pendingApprovals } = usePendingApprovals();
+  const pendingApprovalCount = pendingApprovals?.total || undefined;
 
   const { emailAccount, emailAccountId, provider } = useAccount();
   const currentEmailAccountId = emailAccount?.id || emailAccountId;
@@ -102,6 +105,7 @@ export const useNavigation = () => {
         name: "Rules",
         href: prefixPath(currentEmailAccountId, "/automation"),
         icon: SparklesIcon,
+        count: pendingApprovalCount,
       },
       {
         name: "Channels",
@@ -118,7 +122,7 @@ export const useNavigation = () => {
           ]
         : []),
     ],
-    [currentEmailAccountId, showMeetingRecorder],
+    [currentEmailAccountId, showMeetingRecorder, pendingApprovalCount],
   );
 
   const cleanupItems: NavItem[] = useMemo(

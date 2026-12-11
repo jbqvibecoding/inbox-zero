@@ -49,7 +49,13 @@ export function TabSelect<T extends string>({
   onSelect,
   className,
 }: VariantProps<typeof tabSelectButtonVariants> & {
-  options: { id: T; label: string; href?: string; target?: string }[];
+  options: {
+    id: T;
+    label: string;
+    href?: string;
+    target?: string;
+    count?: number;
+  }[];
   selected: string | null;
   onSelect?: Dispatch<SetStateAction<T>> | ((id: T) => void);
   className?: string;
@@ -60,7 +66,7 @@ export function TabSelect<T extends string>({
   return (
     <div className={cn("flex text-sm", className)}>
       <LayoutGroup id={layoutGroupId}>
-        {options.map(({ id, label, href, target }) => {
+        {options.map(({ id, label, href, target, count }) => {
           const isSelected = id === selected;
           const content = (
             <>
@@ -79,6 +85,7 @@ export function TabSelect<T extends string>({
                 className={cn(
                   tabSelectButtonVariants({ variant }),
                   target === "_blank" && "group flex items-center gap-1.5",
+                  count ? "whitespace-nowrap" : undefined,
                   isSelected
                     ? ""
                     : "text-gray-500 dark:text-gray-400 hover:text-gray-700 hover:dark:text-gray-300",
@@ -86,6 +93,14 @@ export function TabSelect<T extends string>({
                 data-selected={isSelected}
               >
                 {label}
+                {count ? (
+                  <>
+                    {" "}
+                    <span className="ml-0.5 rounded-full bg-blue-100 px-1.5 py-0.5 text-xs font-medium tabular-nums text-blue-700 dark:bg-blue-400/20 dark:text-blue-300">
+                      {count}
+                    </span>
+                  </>
+                ) : null}
                 {target === "_blank" && <ArrowUpRight className="size-2.5" />}
               </button>
               {isSelected && (

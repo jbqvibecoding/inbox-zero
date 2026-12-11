@@ -63,7 +63,14 @@ export function buildPersistedRuleActions({
 }) {
   const actions = preservePersistedActionIds(
     denormalizeDraftReplyActions(
-      formActions.map((action) => {
+      formActions.map((formAction) => {
+        // The editor shows "Ask me first" on every action that supports it,
+        // so a value it never set means off, not "keep the saved setting".
+        const action = {
+          ...formAction,
+          requireApproval: Boolean(formAction.requireApproval),
+        };
+
         if (
           isDraftReplyActionType(action.type) &&
           !action.content?.setManually

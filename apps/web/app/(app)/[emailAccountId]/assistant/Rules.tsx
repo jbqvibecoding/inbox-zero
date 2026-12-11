@@ -10,6 +10,7 @@ import {
   Trash2Icon,
   SparklesIcon,
   CopyIcon,
+  ShieldCheckIcon,
 } from "lucide-react";
 import { useMemo } from "react";
 import { LoadingContent } from "@/components/LoadingContent";
@@ -446,6 +447,7 @@ export function ActionBadges({
     folderName?: string | null;
     content?: string | null;
     to?: string | null;
+    requireApproval?: boolean;
     messagingChannel?: { provider: MessagingProvider } | null;
   }[];
   provider: string;
@@ -466,6 +468,12 @@ export function ActionBadges({
           >
             <Icon className="size-3 mr-1.5 hidden sm:block" />
             {getActionDisplay(action, provider, labels)}
+            {action.requireApproval && (
+              <>
+                <ShieldCheckIcon className="ml-1.5 size-3" aria-hidden />
+                <span className="sr-only">(asks you first)</span>
+              </>
+            )}
           </Badge>
         );
       })}

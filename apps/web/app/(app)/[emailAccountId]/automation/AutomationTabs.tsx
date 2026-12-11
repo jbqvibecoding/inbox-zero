@@ -4,12 +4,20 @@ import { useCallback, useEffect, useState } from "react";
 import { useQueryState } from "nuqs";
 import { TabSelect } from "@/components/TabSelect";
 import { History } from "@/app/(app)/[emailAccountId]/assistant/History";
+import { Approvals } from "@/app/(app)/[emailAccountId]/assistant/Approvals";
 import { Process } from "@/app/(app)/[emailAccountId]/assistant/Process";
 import { SettingsTab } from "@/app/(app)/[emailAccountId]/assistant/settings/SettingsTab";
 import { RulesTab } from "@/app/(app)/[emailAccountId]/assistant/RulesTabNew";
 import { useInfiniteMessages } from "@/hooks/useMessages";
+import { usePendingApprovals } from "@/hooks/usePendingApprovals";
 
-const automationTabs = ["rules", "test", "history", "settings"] as const;
+const automationTabs = [
+  "rules",
+  "test",
+  "history",
+  "approvals",
+  "settings",
+] as const;
 type AutomationTab = (typeof automationTabs)[number];
 
 const defaultTab: AutomationTab = "rules";
@@ -28,6 +36,10 @@ const tabOptions = [
     label: "History",
   },
   {
+    id: "approvals",
+    label: "Approvals",
+  },
+  {
     id: "settings",
     label: "Settings",
   },
@@ -40,6 +52,7 @@ export function AutomationTabs() {
   });
   const selectedTab = isAutomationTab(tab) ? tab : defaultTab;
   usePrefetchTestTabMessages(selectedTab);
+  const { data: pendingApprovals } = usePendingApprovals();
 
   const onSelect = useCallback(
     (value: AutomationTab) => {
@@ -52,7 +65,12 @@ export function AutomationTabs() {
     <>
       <div className="border-b border-neutral-200 pt-2">
         <TabSelect
-          options={tabOptions}
+          className="overflow-x-auto"
+          options={tabOptions.map((option) =>
+            option.id === "approvals"
+              ? { ...option, count: pendingApprovals?.total }
+              : option,
+          )}
           selected={selectedTab}
           onSelect={onSelect}
         />
@@ -63,6 +81,7 @@ export function AutomationTabs() {
         {selectedTab === "settings" && <SettingsTab />}
         {selectedTab === "test" && <Process />}
         {selectedTab === "history" && <History />}
+        {selectedTab === "approvals" && <Approvals />}
       </div>
     </>
   );

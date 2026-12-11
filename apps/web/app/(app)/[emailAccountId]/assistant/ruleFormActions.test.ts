@@ -52,6 +52,42 @@ describe("rule form action conversion", () => {
     expect(persistedActions[1]).not.toHaveProperty("delayInMinutes");
   });
 
+  it("saves an action the editor never set to ask first as running without asking", () => {
+    const persistedActions = buildPersistedRuleActions({
+      formActions: [
+        { type: ActionType.FORWARD, to: { value: "accountant@example.com" } },
+        {
+          id: "action-reply",
+          type: ActionType.REPLY,
+          requireApproval: true,
+        },
+      ],
+      originalActions: [
+        {
+          id: "action-reply",
+          type: ActionType.REPLY,
+          requireApproval: true,
+        },
+      ],
+      includeDigestAction: false,
+      notifyMessagingChannelId: null,
+      webhookActionsEnabled: true,
+    });
+
+    expect(persistedActions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: ActionType.FORWARD,
+          requireApproval: false,
+        }),
+        expect.objectContaining({
+          type: ActionType.REPLY,
+          requireApproval: true,
+        }),
+      ]),
+    );
+  });
+
   it("preserves special, hidden, and multi-destination actions in persisted order", () => {
     const originalActions = [
       {

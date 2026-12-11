@@ -1,7 +1,12 @@
 import Link from "next/link";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { AutosizeTextarea } from "@/components/ui/textarea";
-import { ChevronDownIcon, ChevronRightIcon, PaperclipIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  PaperclipIcon,
+  ShieldCheckIcon,
+} from "lucide-react";
 import type {
   useForm,
   Control,
@@ -41,6 +46,7 @@ import { Label } from "@/components/ui/label";
 import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { canActionBeDelayed } from "@/utils/delayed-actions";
+import { canActionRequireApproval } from "@/utils/action-approval";
 import { DelayInputControls } from "@/components/DelayInputControls";
 import { FolderSelector } from "@/components/FolderSelector";
 import { cn } from "@/utils";
@@ -256,6 +262,9 @@ function ActionCard({
 
   const delayValue = watch(`actions.${index}.delayInMinutes`);
   const delayEnabled = !!delayValue;
+  const actionCanRequireApproval = canActionRequireApproval(actionType);
+  const requireApproval =
+    actionCanRequireApproval && !!watch(`actions.${index}.requireApproval`);
   const connectedMessagingChannels =
     getConnectedRuleNotificationChannels(messagingChannels);
   const selectedMessagingChannelIds = getDraftReplyMessagingChannelIds({
@@ -788,6 +797,16 @@ function ActionCard({
     </div>
   ) : null;
 
+  const approvalNote = requireApproval ? (
+    <div className="flex items-start gap-2 rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
+      <ShieldCheckIcon className="mt-0.5 size-4 shrink-0" />
+      <span>
+        Ask me first: when this rule matches, this action waits in Rules →
+        Approvals until you approve it.
+      </span>
+    </div>
+  ) : null;
+
   const rightContent = (
     <>
       {isNotifySender ? (
@@ -821,6 +840,7 @@ function ActionCard({
             errors={errors}
             emailAccountId={emailAccountId}
           />
+          {approvalNote}
         </Card>
       ) : isEmailAction || actionType === ActionType.CALL_WEBHOOK ? (
         <Card className="p-4 space-y-4">
@@ -829,6 +849,7 @@ function ActionCard({
           {shouldShowProTip && <VariableProTip />}
           {delayControls}
           {attachmentsSummary}
+          {approvalNote}
         </Card>
       ) : (
         <>
@@ -851,6 +872,21 @@ function ActionCard({
       shouldValidate: true,
     });
   }, [index, setValue]);
+
+  const handleRequireApprovalChange = useCallback(
+    (enabled: boolean) => {
+      setValue(`actions.${index}.requireApproval`, enabled, {
+        shouldDirty: true,
+      });
+      // An action that asks first runs when it's approved, so a delay can't apply.
+      if (enabled) {
+        setValue(`actions.${index}.delayInMinutes`, null, {
+          shouldValidate: true,
+        });
+      }
+    },
+    [index, setValue],
+  );
 
   const handleUsePrompt = useCallback(() => {
     setValue(`actions.${index}.labelId`, {
@@ -883,6 +919,14 @@ function ActionCard({
   const showAttachmentsAction = supportsAttachments;
   const moreOptions = (
     <>
+      {actionCanRequireApproval ? (
+        <DropdownMenuItem
+          onClick={() => handleRequireApprovalChange(!requireApproval)}
+        >
+          <ShieldCheckIcon className="mr-2 size-4" />
+          {requireApproval ? "Run without asking" : "Ask me first"}
+        </DropdownMenuItem>
+      ) : null}
       {showDeliveryActions ? (
         <DropdownMenuItem onClick={() => setDeliveryDialogOpen(true)}>
           {deliverySummary ? "Delivery options" : "Configure delivery"}
@@ -908,7 +952,9 @@ function ActionCard({
         removeAriaLabel="Remove action"
         leftContent={leftContent}
         rightContent={rightContent}
-        onAddDelay={actionCanBeDelayed ? handleAddDelay : undefined}
+        onAddDelay={
+          actionCanBeDelayed && !requireApproval ? handleAddDelay : undefined
+        }
         onRemoveDelay={actionCanBeDelayed ? handleRemoveDelay : undefined}
         hasDelay={delayEnabled}
         onUsePrompt={isLabelAction ? handleUsePrompt : undefined}

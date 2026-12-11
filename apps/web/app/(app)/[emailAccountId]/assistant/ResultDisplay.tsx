@@ -161,6 +161,7 @@ export function ResultDisplayContent({ result }: { result: RunRulesResult }) {
                   cc: action.cc,
                   bcc: action.bcc,
                   url: action.url,
+                  approvalStatus: action.approvalStatus,
                 })) || []
               }
               provider={provider}

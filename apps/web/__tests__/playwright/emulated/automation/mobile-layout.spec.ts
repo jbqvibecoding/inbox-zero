@@ -98,6 +98,55 @@ for (const ruleName of [
   });
 }
 
+test("keeps the tab bar and Approvals decisions inside the phone viewport", async ({
+  page,
+}, testInfo) => {
+  const emailAccountId = await getEmailAccountId(page);
+  await markAutomationOnboardingViewed(page);
+  await page.route(/\/api\/user\/approvals(?:\?|$)/, (route) =>
+    route.fulfill({
+      json: {
+        total: 12,
+        approvals: [
+          {
+            id: "mobile-approval",
+            type: "FORWARD",
+            createdAt: "2026-01-01T09:00:00.000Z",
+            to: "project-accounting-team@example.com",
+            cc: null,
+            bcc: null,
+            subject: null,
+            content: null,
+            url: null,
+            integrationName: null,
+            integrationToolName: null,
+            executedRule: {
+              messageId: message.id,
+              threadId: message.threadId,
+              rule: { id: "mobile-rule", name: "Forward project receipts" },
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await page.route("**/api/messages/batch?**", (route) =>
+    route.fulfill({ json: { messages: [message] } }),
+  );
+  await page.goto(`/${emailAccountId}/automation?tab=approvals`);
+  const row = page.getByRole("row").filter({ hasText: subject });
+  await expect(row).toBeVisible();
+  await row.scrollIntoViewIfNeeded();
+  await capturePlaywrightCheckpoint(page, testInfo, "mobile-approvals");
+  await expectNoHorizontalOverflow(row.locator("xpath=ancestor::table/.."));
+  await expectInViewport(
+    row.getByRole("button", { name: "Approve", exact: true }),
+  );
+  await expectInViewport(
+    row.getByRole("button", { name: "Reject", exact: true }),
+  );
+});
+
 test("aligns the signature editor and preview at phone width", async ({
   page,
 }, testInfo) => {

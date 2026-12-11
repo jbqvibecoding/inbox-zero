@@ -5,6 +5,13 @@ export const HISTORY_RULE_ID = "playwright-automation-history-rule";
 export const HISTORY_RULE_NAME = "Playwright history archive";
 export const HISTORY_EXECUTED_RULE_ID =
   "playwright-automation-history-execution";
+export const APPROVAL_RULE_ID = "playwright-automation-approval-rule";
+export const APPROVAL_RULE_NAME = "Playwright invoice forwarding";
+export const APPROVAL_FORWARD_TO = "accountant@example.com";
+export const APPROVAL_WEBHOOK_URL = "https://example.com/hooks/invoices";
+const APPROVAL_EXECUTED_RULE_ID = "playwright-automation-approval-execution";
+const APPROVAL_FORWARD_ACTION_ID = `${APPROVAL_EXECUTED_RULE_ID}-forward`;
+const APPROVAL_WEBHOOK_ACTION_ID = `${APPROVAL_EXECUTED_RULE_ID}-webhook`;
 export const KNOWLEDGE_TITLE = "Playwright product context";
 export const UPDATED_KNOWLEDGE_TITLE = "Playwright customer context";
 
@@ -185,6 +192,97 @@ export async function seedAutomationThreadHistory(
 
 export async function cleanupAutomationHistory() {
   await withClient(deleteAutomationHistory);
+}
+
+export async function seedApprovalRule(emailAccountId: string) {
+  await withClient(async (client) => {
+    await deleteApprovals(client);
+    await client.query(
+      `INSERT INTO "Rule"
+         (id, name, enabled, automate, "runOnThreads", instructions,
+          "emailAccountId", "createdAt", "updatedAt")
+       VALUES ($1, $2, true, true, false, $3, $4,
+               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [
+        APPROVAL_RULE_ID,
+        APPROVAL_RULE_NAME,
+        "Invoices from vendors",
+        emailAccountId,
+      ],
+    );
+    await client.query(
+      `INSERT INTO "Action"
+         (id, type, "to", "ruleId", "emailAccountId", "createdAt", "updatedAt")
+       VALUES ($1, 'FORWARD', $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [
+        `${APPROVAL_RULE_ID}-forward`,
+        APPROVAL_FORWARD_TO,
+        APPROVAL_RULE_ID,
+        emailAccountId,
+      ],
+    );
+  });
+}
+
+export async function seedPendingApprovals(emailAccountId: string) {
+  await seedApprovalRule(emailAccountId);
+  await withClient(async (client) => {
+    await client.query(
+      `INSERT INTO "ExecutedRule"
+         (id, "threadId", "messageId", status, automated, reason, "ruleId",
+          "emailAccountId", "createdAt", "updatedAt")
+       VALUES ($1, 'thr_playwright_1', 'msg_playwright_1', 'APPLIED', true,
+               'The message is a vendor invoice.', $2, $3,
+               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [APPROVAL_EXECUTED_RULE_ID, APPROVAL_RULE_ID, emailAccountId],
+    );
+    await client.query(
+      `INSERT INTO "ExecutedAction"
+         (id, type, "to", url, "approvalStatus", "executedRuleId",
+          "createdAt", "updatedAt")
+       VALUES ($1, 'FORWARD', $2, NULL, 'PENDING', $5,
+               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP),
+              ($3, 'CALL_WEBHOOK', NULL, $4, 'PENDING', $5,
+               CURRENT_TIMESTAMP - INTERVAL '1 minute', CURRENT_TIMESTAMP)`,
+      [
+        APPROVAL_FORWARD_ACTION_ID,
+        APPROVAL_FORWARD_TO,
+        APPROVAL_WEBHOOK_ACTION_ID,
+        APPROVAL_WEBHOOK_URL,
+        APPROVAL_EXECUTED_RULE_ID,
+      ],
+    );
+  });
+}
+
+export async function getApprovalStates() {
+  return withClient(async (client) => {
+    const result = await client.query<{
+      approvalStatus: string | null;
+      executionStatus: string | null;
+      type: string;
+    }>(
+      `SELECT type::text, "approvalStatus"::text, "executionStatus"::text
+       FROM "ExecutedAction" WHERE "executedRuleId" = $1`,
+      [APPROVAL_EXECUTED_RULE_ID],
+    );
+    return Object.fromEntries(result.rows.map((row) => [row.type, row]));
+  });
+}
+
+export async function getApprovalRuleRequiresApproval() {
+  return withClient(async (client) => {
+    const result = await client.query<{ requireApproval: boolean }>(
+      `SELECT "requireApproval" FROM "Action"
+       WHERE "ruleId" = $1 AND type = 'FORWARD'`,
+      [APPROVAL_RULE_ID],
+    );
+    return result.rows[0]?.requireApproval;
+  });
+}
+
+export async function cleanupApprovals() {
+  await withClient(deleteApprovals);
 }
 
 export async function seedAutomationSettings(emailAccountId: string) {
@@ -405,6 +503,14 @@ async function deleteAutomationHistory(client: Client) {
     [HISTORY_EXECUTED_RULE_ID, HISTORY_RULE_ID],
   );
   await client.query(`DELETE FROM "Rule" WHERE id = $1`, [HISTORY_RULE_ID]);
+}
+
+async function deleteApprovals(client: Client) {
+  await client.query(
+    `DELETE FROM "ExecutedRule" WHERE id = $1 OR "ruleId" = $2`,
+    [APPROVAL_EXECUTED_RULE_ID, APPROVAL_RULE_ID],
+  );
+  await client.query(`DELETE FROM "Rule" WHERE id = $1`, [APPROVAL_RULE_ID]);
 }
 
 async function restoreDraftAction(client: Client, action: DraftActionSnapshot) {
