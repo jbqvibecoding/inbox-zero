@@ -238,6 +238,7 @@ export function getDefaultActions(
   bcc: string | null;
   messagingChannelId: string | null;
   delayInMinutes: number | null;
+  requireApproval: boolean;
   staticAttachments: null;
   integrationName: string | null;
   integrationToolName: string | null;
@@ -264,6 +265,7 @@ export function getDefaultActions(
     bcc: string | null;
     messagingChannelId: string | null;
     delayInMinutes: number | null;
+    requireApproval: boolean;
     staticAttachments: null;
     integrationName: string | null;
     integrationToolName: string | null;
@@ -289,6 +291,7 @@ export function getDefaultActions(
       bcc: null,
       messagingChannelId: null,
       delayInMinutes: null,
+      requireApproval: false,
       staticAttachments: null,
       integrationName: null,
       integrationToolName: null,
@@ -313,6 +316,7 @@ export function getDefaultActions(
       bcc: null,
       messagingChannelId: null,
       delayInMinutes: null,
+      requireApproval: false,
       staticAttachments: null,
       integrationName: null,
       integrationToolName: null,
@@ -339,6 +343,7 @@ export function getDefaultActions(
       bcc: null,
       messagingChannelId: null,
       delayInMinutes: null,
+      requireApproval: false,
       staticAttachments: null,
       integrationName: null,
       integrationToolName: null,
@@ -365,6 +370,7 @@ export function getDefaultActions(
       bcc: null,
       messagingChannelId: null,
       delayInMinutes: null,
+      requireApproval: false,
       staticAttachments: null,
       integrationName: null,
       integrationToolName: null,
