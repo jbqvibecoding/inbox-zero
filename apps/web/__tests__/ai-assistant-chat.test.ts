@@ -1845,6 +1845,7 @@ describe("aiProcessAssistantChat", () => {
             bcc: true,
             url: true,
             folderName: true,
+            approvalStatus: true,
           },
         },
         rule: {
