@@ -85,6 +85,14 @@ Inbox Zero generates the content inside each `{{...}}` placeholder from the emai
 
 Supported actions can run after a delay instead of immediately. Open the action's **More options** menu and choose **Add delay**. Delays can range from 1 minute to 90 days. See [Delayed Actions](/essentials/delayed-actions).
 
+### Ask Me First
+
+Replies, sent emails, forwards, webhooks, and integration actions can wait for your approval instead of running automatically. Open the action's **More options** menu and choose **Ask me first**.
+
+When the rule matches, its other actions run as usual. The action that asks first waits in the [Approvals tab](https://www.getinboxzero.com/automation?tab=approvals) with the email, the rule, and exactly what will run. **Approve** runs it once and **Reject** discards it. An action that waits more than 7 days expires without running, and a reply is not sent if you have already replied in that thread.
+
+An action that asks first can't also have a delay.
+
 ### Apply to Threads
 
 When **Apply to Threads** is disabled, the rule runs only on the first message in a conversation and is skipped for later replies. This is useful for standalone mail such as newsletters or receipts.
