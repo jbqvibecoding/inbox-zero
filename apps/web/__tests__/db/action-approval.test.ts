@@ -49,6 +49,7 @@ describe.skipIf(!RUN_DB_TESTS)(
     let prisma: typeof import("@/utils/prisma").default;
     let approvePendingAction: typeof import("@/utils/action-approval.server").approvePendingAction;
     let rejectPendingAction: typeof import("@/utils/action-approval.server").rejectPendingAction;
+    let expireStaleApprovals: typeof import("@/utils/action-approval.server").expireStaleApprovals;
     let logger: import("@/utils/logger").Logger;
     let owner: { id: string; email: string; userId: string };
     let otherAccount: { id: string; email: string; userId: string };
@@ -59,9 +60,8 @@ describe.skipIf(!RUN_DB_TESTS)(
 
     beforeAll(async () => {
       prisma = (await import("@/utils/prisma")).default;
-      ({ approvePendingAction, rejectPendingAction } = await import(
-        "@/utils/action-approval.server"
-      ));
+      ({ approvePendingAction, rejectPendingAction, expireStaleApprovals } =
+        await import("@/utils/action-approval.server"));
       logger = (await import("@/utils/logger")).createScopedLogger(
         "action-approval-test",
       );
@@ -151,6 +151,71 @@ describe.skipIf(!RUN_DB_TESTS)(
       expect(action.executionStatus).toBeNull();
       expect(actionRuns.count).toBe(0);
     });
+
+    test("expires only stale pending requests, and only once", async () => {
+      const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+      const staleRule = await prisma.executedRule.create({
+        data: {
+          emailAccountId: owner.id,
+          messageId: "message-2",
+          threadId: "thread-2",
+          automated: true,
+          status: ExecutedRuleStatus.APPLIED,
+          createdAt: eightDaysAgo,
+        },
+      });
+      const stale = await prisma.executedAction.create({
+        data: {
+          executedRuleId: staleRule.id,
+          type: ActionType.FORWARD,
+          to: "accountant@example.com",
+          approvalStatus: ActionApprovalStatus.PENDING,
+          createdAt: eightDaysAgo,
+        },
+      });
+      const staleRejected = await prisma.executedAction.create({
+        data: {
+          executedRuleId: staleRule.id,
+          type: ActionType.CALL_WEBHOOK,
+          url: "https://hooks.example.com/rejected",
+          approvalStatus: ActionApprovalStatus.REJECTED,
+          createdAt: eightDaysAgo,
+        },
+      });
+
+      const expired = await expireStaleApprovals({ limit: 200 });
+
+      expect(expired).toContain(stale.id);
+      expect(expired).not.toContain(staleRejected.id);
+      expect(expired).not.toContain(executedActionId);
+      expect(await getApproval(stale.id)).toEqual({
+        approvalStatus: ActionApprovalStatus.EXPIRED,
+        decided: true,
+      });
+      expect(await getApproval(staleRejected.id)).toEqual({
+        approvalStatus: ActionApprovalStatus.REJECTED,
+        decided: false,
+      });
+      expect(await getApproval(executedActionId)).toEqual({
+        approvalStatus: ActionApprovalStatus.PENDING,
+        decided: false,
+      });
+
+      expect(await expireStaleApprovals({ limit: 200 })).not.toContain(
+        stale.id,
+      );
+    });
+
+    async function getApproval(id: string) {
+      const action = await prisma.executedAction.findUniqueOrThrow({
+        where: { id },
+        select: { approvalStatus: true, approvalDecidedAt: true },
+      });
+      return {
+        approvalStatus: action.approvalStatus,
+        decided: action.approvalDecidedAt !== null,
+      };
+    }
 
     function approve(emailAccount: {
       id: string;

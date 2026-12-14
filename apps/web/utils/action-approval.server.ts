@@ -16,6 +16,7 @@ import { isThreadNotFoundError } from "@/utils/email/thread-not-found";
 import { internalDateToDate } from "@/utils/date";
 import {
   type ApprovalOutcome,
+  getApprovalExpiryCutoff,
   isApprovalExpired,
 } from "@/utils/action-approval";
 
@@ -132,6 +133,37 @@ export async function rejectPendingAction({
     emailAccountId,
     approvalStatus: ActionApprovalStatus.REJECTED,
   });
+}
+
+// Closes requests nobody decided in time, oldest first, so they stop showing
+// as waiting. Returns the ids it looked at; one decided meanwhile keeps its
+// decision.
+export async function expireStaleApprovals({
+  limit,
+}: {
+  limit: number;
+}): Promise<string[]> {
+  const stale = await prisma.executedAction.findMany({
+    where: {
+      approvalStatus: ActionApprovalStatus.PENDING,
+      createdAt: { lt: getApprovalExpiryCutoff() },
+    },
+    select: { id: true },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+  });
+  if (!stale.length) return [];
+
+  const ids = stale.map((action) => action.id);
+  await prisma.executedAction.updateMany({
+    where: { id: { in: ids }, approvalStatus: ActionApprovalStatus.PENDING },
+    data: {
+      approvalStatus: ActionApprovalStatus.EXPIRED,
+      approvalDecidedAt: new Date(),
+    },
+  });
+
+  return ids;
 }
 
 // The PENDING check in the update is what makes each decision happen once:
