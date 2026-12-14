@@ -217,6 +217,32 @@ export function setRuleEnabled({
   });
 }
 
+// Lets a rule's actions of one type run without asking. Actions already
+// waiting for approval still need a decision.
+export function stopRequiringApproval({
+  ruleId,
+  emailAccountId,
+  actionType,
+}: {
+  ruleId: string;
+  emailAccountId: string;
+  actionType: ActionType;
+}) {
+  return updateRuleAndQueueHistory({
+    ruleId,
+    emailAccountId,
+    data: {
+      actions: {
+        updateMany: {
+          where: { type: actionType, requireApproval: true },
+          data: { requireApproval: false },
+        },
+      },
+    },
+    triggerType: "actions_updated",
+  });
+}
+
 export async function createRuleWithResolvedActions({
   emailAccountId,
   data,

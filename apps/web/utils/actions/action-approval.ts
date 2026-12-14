@@ -2,12 +2,16 @@
 
 import { after } from "next/server";
 import { actionClient } from "@/utils/actions/safe-action";
-import { decideActionApprovalBody } from "@/utils/actions/action-approval.validation";
+import {
+  decideActionApprovalBody,
+  stopAskingForApprovalBody,
+} from "@/utils/actions/action-approval.validation";
 import {
   approvePendingAction,
   rejectPendingAction,
 } from "@/utils/action-approval.server";
 import { updateApprovalRequestCards } from "@/utils/messaging/approval-requests";
+import { stopRequiringApproval } from "@/utils/rule/rule";
 
 export const approveActionAction = actionClient
   .metadata({ name: "approveAction" })
@@ -53,5 +57,17 @@ export const rejectActionAction = actionClient
           logger,
         }),
       );
+    },
+  );
+
+export const stopAskingForApprovalAction = actionClient
+  .metadata({ name: "stopAskingForApproval" })
+  .inputSchema(stopAskingForApprovalBody)
+  .action(
+    async ({
+      ctx: { emailAccountId },
+      parsedInput: { ruleId, actionType },
+    }) => {
+      await stopRequiringApproval({ ruleId, emailAccountId, actionType });
     },
   );

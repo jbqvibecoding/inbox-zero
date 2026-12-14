@@ -83,6 +83,18 @@ test("persists rule delivery, feature routing, and channel disconnection", async
       routePurposes: ["MEETING_BRIEFS", "RULE_NOTIFICATIONS"],
     });
 
+  const approvalRequestsItem = page.locator('[data-slot="item"]', {
+    hasText: "Approval requests",
+  });
+  const approvalRequestsSwitch = approvalRequestsItem.getByRole("switch");
+  await expect(approvalRequestsSwitch).toBeEnabled({ timeout: 60_000 });
+  await approvalRequestsSwitch.click();
+  await expect
+    .poll(() => getChannelState(emailAccountId), { timeout: 60_000 })
+    .toMatchObject({
+      routePurposes: ["APPROVALS", "MEETING_BRIEFS", "RULE_NOTIFICATIONS"],
+    });
+
   await telegramSection.locator('button[aria-haspopup="menu"]').click();
   await page.getByRole("menuitem", { name: "Disconnect Telegram" }).click();
   await expect(

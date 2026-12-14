@@ -16,6 +16,9 @@ const APPROVABLE_ACTION_TYPES: ActionType[] = [
 
 export const APPROVAL_EXPIRY_DAYS = 7;
 
+// Approvals in a row, with no rejection, before we suggest not asking anymore.
+export const STOP_ASKING_STREAK = 5;
+
 // What happened when the user approved: the action ran (its execution status),
 // or it could no longer run.
 export type ApprovalOutcome =

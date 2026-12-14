@@ -12,6 +12,7 @@ export const APPROVAL_WEBHOOK_URL = "https://example.com/hooks/invoices";
 const APPROVAL_EXECUTED_RULE_ID = "playwright-automation-approval-execution";
 const APPROVAL_FORWARD_ACTION_ID = `${APPROVAL_EXECUTED_RULE_ID}-forward`;
 const APPROVAL_WEBHOOK_ACTION_ID = `${APPROVAL_EXECUTED_RULE_ID}-webhook`;
+export const APPROVAL_STREAK_LENGTH = 5;
 export const KNOWLEDGE_TITLE = "Playwright product context";
 export const UPDATED_KNOWLEDGE_TITLE = "Playwright customer context";
 
@@ -194,7 +195,10 @@ export async function cleanupAutomationHistory() {
   await withClient(deleteAutomationHistory);
 }
 
-export async function seedApprovalRule(emailAccountId: string) {
+export async function seedApprovalRule(
+  emailAccountId: string,
+  { requireApproval = false }: { requireApproval?: boolean } = {},
+) {
   await withClient(async (client) => {
     await deleteApprovals(client);
     await client.query(
@@ -212,15 +216,56 @@ export async function seedApprovalRule(emailAccountId: string) {
     );
     await client.query(
       `INSERT INTO "Action"
-         (id, type, "to", "ruleId", "emailAccountId", "createdAt", "updatedAt")
-       VALUES ($1, 'FORWARD', $2, $3, $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+         (id, type, "to", "ruleId", "emailAccountId", "requireApproval",
+          "createdAt", "updatedAt")
+       VALUES ($1, 'FORWARD', $2, $3, $4, $5,
+               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       [
         `${APPROVAL_RULE_ID}-forward`,
         APPROVAL_FORWARD_TO,
         APPROVAL_RULE_ID,
         emailAccountId,
+        requireApproval,
       ],
     );
+  });
+}
+
+// Approved forwards since the rule's actions were saved, enough for the
+// "stop asking" suggestion.
+export async function seedApprovalStreak(emailAccountId: string) {
+  await seedApprovalRule(emailAccountId, { requireApproval: true });
+  await withClient(async (client) => {
+    for (let index = 1; index <= APPROVAL_STREAK_LENGTH; index++) {
+      const executedRuleId = `${APPROVAL_EXECUTED_RULE_ID}-streak-${index}`;
+      await client.query(
+        `INSERT INTO "ExecutedRule"
+           (id, "threadId", "messageId", status, automated, "ruleId",
+            "emailAccountId", "createdAt", "updatedAt")
+         VALUES ($1, $2, $2, 'APPLIED', true, $3, $4,
+                 CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        [
+          executedRuleId,
+          `msg_playwright_streak_${index}`,
+          APPROVAL_RULE_ID,
+          emailAccountId,
+        ],
+      );
+      await client.query(
+        `INSERT INTO "ExecutedAction"
+           (id, type, "to", "approvalStatus", "approvalDecidedAt",
+            "executionStatus", "executedRuleId", "createdAt", "updatedAt")
+         VALUES ($1, 'FORWARD', $2, 'APPROVED',
+                 CURRENT_TIMESTAMP + make_interval(secs => $3), 'SUCCEEDED',
+                 $4, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+        [
+          `${executedRuleId}-forward`,
+          APPROVAL_FORWARD_TO,
+          index,
+          executedRuleId,
+        ],
+      );
+    }
   });
 }
 

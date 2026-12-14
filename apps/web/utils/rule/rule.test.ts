@@ -76,6 +76,7 @@ import {
   replaceRuleWithResolvedActions,
   setRuleEnabled,
   setRuleRunOnThreads,
+  stopRequiringApproval,
   updateRule,
   updateRuleActions,
 } from "./rule";
@@ -725,6 +726,24 @@ describe("rule history snapshots", () => {
           ruleId: RULE_ID,
           emailAccountId: EMAIL_ACCOUNT_ID,
           runOnThreads: false,
+        }),
+    },
+    {
+      name: "no longer asking before one action type",
+      data: {
+        actions: {
+          updateMany: {
+            where: { type: ActionType.FORWARD, requireApproval: true },
+            data: { requireApproval: false },
+          },
+        },
+      },
+      triggerType: "actions_updated",
+      run: () =>
+        stopRequiringApproval({
+          ruleId: RULE_ID,
+          emailAccountId: EMAIL_ACCOUNT_ID,
+          actionType: ActionType.FORWARD,
         }),
     },
   ])("writes history when $name", async ({ data, triggerType, run }) => {

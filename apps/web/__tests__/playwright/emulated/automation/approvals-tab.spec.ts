@@ -5,6 +5,7 @@ import { capturePlaywrightCheckpoint } from "../playwright-evidence";
 import {
   APPROVAL_FORWARD_TO,
   APPROVAL_RULE_NAME,
+  APPROVAL_STREAK_LENGTH,
   APPROVAL_WEBHOOK_URL,
   cleanupApprovals,
   expectVisibleAfterTransientFetch,
@@ -12,6 +13,7 @@ import {
   getApprovalStates,
   markAutomationOnboardingViewed,
   seedApprovalRule,
+  seedApprovalStreak,
   seedPendingApprovals,
 } from "./automation-tabs-test-helpers";
 
@@ -111,4 +113,27 @@ test("turns on Ask me first for a rule action", async ({ page }, testInfo) => {
       timeout: SERVER_ACTION_TIMEOUT_MS,
     })
     .toBe(true);
+});
+
+test("offers to stop asking after a streak of approvals", async ({
+  page,
+}, testInfo) => {
+  const emailAccountId = await getEmailAccountId(page);
+  await seedApprovalStreak(emailAccountId);
+  await markAutomationOnboardingViewed(page);
+
+  await page.goto(`/${emailAccountId}/automation?tab=approvals`);
+  const suggestion = page.getByText(
+    `You approved Forward in ${APPROVAL_RULE_NAME} ${APPROVAL_STREAK_LENGTH} times in a row`,
+  );
+  await expectVisibleAfterTransientFetch(page, suggestion);
+  await capturePlaywrightCheckpoint(page, testInfo, "approvals-stop-asking");
+
+  await page.getByRole("button", { name: "Stop asking", exact: true }).click();
+  await expect
+    .poll(getApprovalRuleRequiresApproval, {
+      timeout: SERVER_ACTION_TIMEOUT_MS,
+    })
+    .toBe(false);
+  await expect(suggestion).toHaveCount(0);
 });

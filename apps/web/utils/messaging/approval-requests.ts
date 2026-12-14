@@ -22,9 +22,11 @@ import {
   APPROVAL_DECISION_MESSAGES,
   type ApprovalDecision,
   getApprovalDecision,
+  STOP_ASKING_STREAK,
 } from "@/utils/action-approval";
 import {
   approvePendingAction,
+  getStopAskingSuggestions,
   rejectPendingAction,
 } from "@/utils/action-approval.server";
 import { ACTION_TYPE_LABELS } from "@/utils/action-display";
@@ -273,8 +275,10 @@ export async function handleApprovalRequestAction({
   const log = logger.with({ executedActionId });
 
   let decision: ApprovalDecision | null;
+  let approvedHere = false;
   try {
     if (event.actionId === APPROVE_ACTION_ID) {
+      approvedHere = true;
       decision = await approvePendingAction({
         executedActionId,
         emailAccount: {
@@ -304,6 +308,7 @@ export async function handleApprovalRequestAction({
     }
 
     // Decided elsewhere first (the web, another app, or a double click).
+    approvedHere = false;
     const current = await getStoredApprovalAction(executedActionId);
     decision = current ? getApprovalDecision(current) : null;
   }
@@ -313,13 +318,22 @@ export async function handleApprovalRequestAction({
     return;
   }
 
+  const suggestStopAsking =
+    approvedHere && (await completesStopAskingStreak({ action, logger: log }));
   const card = buildDecidedApprovalCard({
     action,
     decision,
     provider: channel.provider,
+    suggestStopAsking,
   });
   await Promise.all([
-    replaceApprovalCards({ action, decision, deliveries, logger: log }),
+    replaceApprovalCards({
+      action,
+      decision,
+      deliveries,
+      suggestStopAsking,
+      logger: log,
+    }),
     deliveries.some(
       (delivery) => delivery.providerMessageId === event.messageId,
     )
@@ -495,11 +509,13 @@ async function replaceApprovalCards({
   action,
   decision,
   deliveries,
+  suggestStopAsking = false,
   logger,
 }: {
   action: StoredApprovalAction;
   decision: ApprovalDecision;
   deliveries: MessagingNotificationDelivery[];
+  suggestStopAsking?: boolean;
   logger: Logger;
 }): Promise<void> {
   if (!deliveries.length) return;
@@ -529,6 +545,7 @@ async function replaceApprovalCards({
         action,
         decision,
         provider: delivery.provider,
+        suggestStopAsking,
       });
 
       try {
@@ -628,10 +645,12 @@ function buildDecidedApprovalCard({
   action,
   decision,
   provider,
+  suggestStopAsking = false,
 }: {
   action: StoredApprovalAction;
   decision: ApprovalDecision;
   provider: MessagingProvider;
+  suggestStopAsking?: boolean;
 }): CardElement {
   const format = (text: string) => formatUserText(text, provider);
   const { tone, title, description } = APPROVAL_DECISION_MESSAGES[decision];
@@ -647,18 +666,34 @@ function buildDecidedApprovalCard({
 
   const details = getActionDetails(action, { includeContent: false });
   if (details.length) children.push(CardText(details.map(format).join("\n")));
+  if (suggestStopAsking) {
+    children.push(
+      CardText(
+        `You've approved this ${STOP_ASKING_STREAK} times in a row. To let it run without asking, open Approvals in Inbox Zero.`,
+      ),
+    );
+  }
   addTeamsNotice(children, provider);
 
   const { ruleId, emailAccount } = action.executedRule;
-  const link = getAppLink(
+  const historyLink = getAppLink(
     emailAccount.id,
     ruleId
       ? `/automation?tab=history&ruleId=${ruleId}`
       : "/automation?tab=history",
   );
-  if (link) {
-    children.push(Actions([LinkButton({ label: "View history", url: link })]));
-  }
+  const approvalsLink = suggestStopAsking
+    ? getAppLink(emailAccount.id, "/automation?tab=approvals")
+    : null;
+  const links = [
+    approvalsLink
+      ? LinkButton({ label: "Open Approvals", url: approvalsLink })
+      : null,
+    historyLink
+      ? LinkButton({ label: "View history", url: historyLink })
+      : null,
+  ].filter((link) => link !== null);
+  if (links.length) children.push(Actions(links));
 
   return Card({ title: `${TONE_EMOJI[tone]} ${title}`, children });
 }
@@ -819,5 +854,29 @@ async function postFeedback(event: ActionEvent, logger: Logger, text: string) {
       actionId: event.actionId,
       error,
     });
+  }
+}
+
+async function completesStopAskingStreak({
+  action,
+  logger,
+}: {
+  action: StoredApprovalAction;
+  logger: Logger;
+}): Promise<boolean> {
+  const { ruleId, emailAccount } = action.executedRule;
+  if (!ruleId) return false;
+
+  try {
+    const suggestions = await getStopAskingSuggestions({
+      emailAccountId: emailAccount.id,
+      ruleId,
+    });
+    return suggestions.some(
+      (suggestion) => suggestion.actionType === action.type,
+    );
+  } catch (error) {
+    logger.warn("Failed to check the approval streak", { error });
+    return false;
   }
 }

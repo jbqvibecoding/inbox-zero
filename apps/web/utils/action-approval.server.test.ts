@@ -9,8 +9,10 @@ import { createEmailProvider } from "@/utils/email/provider";
 import { runActionFunction } from "@/utils/ai/actions";
 import { createTestLogger } from "@/__tests__/helpers";
 import { ONE_DAY_MS } from "@/utils/date";
+import { STOP_ASKING_STREAK } from "@/utils/action-approval";
 import {
   approvePendingAction,
+  getStopAskingSuggestions,
   rejectPendingAction,
 } from "@/utils/action-approval.server";
 
@@ -227,6 +229,94 @@ describe("rejectPendingAction", () => {
     ).rejects.toThrow("no longer waiting for approval");
   });
 });
+
+describe("getStopAskingSuggestions", () => {
+  const ruleSaved = new Date("2026-12-01T09:00:00.000Z");
+  const actionAddedLater = new Date("2026-12-03T09:00:00.000Z");
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prisma.action.findMany.mockResolvedValue([
+      {
+        type: ActionType.FORWARD,
+        updatedAt: ruleSaved,
+        rule: { id: "rule-1", name: "Receipts" },
+      },
+      {
+        type: ActionType.FORWARD,
+        updatedAt: actionAddedLater,
+        rule: { id: "rule-1", name: "Receipts" },
+      },
+    ] as never);
+  });
+
+  it("suggests it after the user approved every recent request since the rule's actions changed", async () => {
+    prisma.executedAction.findMany.mockResolvedValue(
+      decisions(
+        new Array(STOP_ASKING_STREAK).fill(ActionApprovalStatus.APPROVED),
+      ),
+    );
+
+    const suggestions = await getStopAskingSuggestions({
+      emailAccountId: emailAccount.id,
+    });
+
+    expect(suggestions).toEqual([
+      {
+        ruleId: "rule-1",
+        ruleName: "Receipts",
+        actionType: ActionType.FORWARD,
+        since: actionAddedLater,
+      },
+    ]);
+    expect(prisma.executedAction.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          type: ActionType.FORWARD,
+          approvalDecidedAt: { gte: actionAddedLater },
+          executedRule: { emailAccountId: emailAccount.id, ruleId: "rule-1" },
+        }),
+        orderBy: { approvalDecidedAt: "desc" },
+        take: STOP_ASKING_STREAK,
+      }),
+    );
+  });
+
+  it("does not suggest it when a recent request was rejected", async () => {
+    prisma.executedAction.findMany.mockResolvedValue(
+      decisions([
+        ...new Array(STOP_ASKING_STREAK - 1).fill(
+          ActionApprovalStatus.APPROVED,
+        ),
+        ActionApprovalStatus.REJECTED,
+      ]),
+    );
+
+    const suggestions = await getStopAskingSuggestions({
+      emailAccountId: emailAccount.id,
+    });
+
+    expect(suggestions).toEqual([]);
+  });
+
+  it("does not suggest it before enough decisions", async () => {
+    prisma.executedAction.findMany.mockResolvedValue(
+      decisions(
+        new Array(STOP_ASKING_STREAK - 1).fill(ActionApprovalStatus.APPROVED),
+      ),
+    );
+
+    const suggestions = await getStopAskingSuggestions({
+      emailAccountId: emailAccount.id,
+    });
+
+    expect(suggestions).toEqual([]);
+  });
+});
+
+function decisions(statuses: ActionApprovalStatus[]) {
+  return statuses.map((approvalStatus) => ({ approvalStatus })) as never;
+}
 
 function approve() {
   return approvePendingAction({

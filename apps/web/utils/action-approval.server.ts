@@ -3,6 +3,7 @@ import {
   ActionType,
   ExecutedActionStatus,
 } from "@/generated/prisma/enums";
+import groupBy from "lodash/groupBy";
 import prisma from "@/utils/prisma";
 import type { Logger } from "@/utils/logger";
 import type { ParsedMessage } from "@/utils/types";
@@ -18,6 +19,7 @@ import {
   type ApprovalOutcome,
   getApprovalExpiryCutoff,
   isApprovalExpired,
+  STOP_ASKING_STREAK,
 } from "@/utils/action-approval";
 
 const MODULE = "action-approval";
@@ -133,6 +135,81 @@ export async function rejectPendingAction({
     emailAccountId,
     approvalStatus: ActionApprovalStatus.REJECTED,
   });
+}
+
+export type StopAskingSuggestion = {
+  ruleId: string;
+  ruleName: string;
+  actionType: ActionType;
+  // When the rule's actions last changed; the streak counts from here.
+  since: Date;
+};
+
+// Suggests letting a rule's action run without asking once the user approved
+// it STOP_ASKING_STREAK times in a row. Saving a rule recreates its actions,
+// so an edit starts a new streak: approvals of the old action don't count.
+export async function getStopAskingSuggestions({
+  emailAccountId,
+  ruleId,
+}: {
+  emailAccountId: string;
+  ruleId?: string;
+}): Promise<StopAskingSuggestion[]> {
+  const actions = await prisma.action.findMany({
+    where: { emailAccountId, requireApproval: true, ...(ruleId && { ruleId }) },
+    select: {
+      type: true,
+      updatedAt: true,
+      rule: { select: { id: true, name: true } },
+    },
+  });
+
+  const suggestions = await Promise.all(
+    Object.values(
+      groupBy(actions, (action) => `${action.rule.id}:${action.type}`),
+    ).map(async ([first, ...rest]) => {
+      if (!first) return null;
+
+      const since = new Date(
+        Math.max(
+          first.updatedAt.getTime(),
+          ...rest.map((action) => action.updatedAt.getTime()),
+        ),
+      );
+      const decisions = await prisma.executedAction.findMany({
+        where: {
+          type: first.type,
+          approvalStatus: {
+            in: [ActionApprovalStatus.APPROVED, ActionApprovalStatus.REJECTED],
+          },
+          approvalDecidedAt: { gte: since },
+          executedRule: { emailAccountId, ruleId: first.rule.id },
+        },
+        select: { approvalStatus: true },
+        orderBy: { approvalDecidedAt: "desc" },
+        take: STOP_ASKING_STREAK,
+      });
+
+      const isStreak =
+        decisions.length === STOP_ASKING_STREAK &&
+        decisions.every(
+          (decision) =>
+            decision.approvalStatus === ActionApprovalStatus.APPROVED,
+        );
+      if (!isStreak) return null;
+
+      return {
+        ruleId: first.rule.id,
+        ruleName: first.rule.name,
+        actionType: first.type,
+        since,
+      };
+    }),
+  );
+
+  return suggestions.filter(
+    (suggestion): suggestion is StopAskingSuggestion => suggestion !== null,
+  );
 }
 
 // Closes requests nobody decided in time, oldest first, so they stop showing

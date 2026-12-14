@@ -10,8 +10,10 @@ import {
   MessagingRoutePurpose,
   MessagingRouteTargetType,
 } from "@/generated/prisma/enums";
+import { STOP_ASKING_STREAK } from "@/utils/action-approval";
 import {
   approvePendingAction,
+  getStopAskingSuggestions,
   rejectPendingAction,
 } from "@/utils/action-approval.server";
 import { SafeError } from "@/utils/error";
@@ -57,6 +59,7 @@ vi.mock("@/utils/messaging/chat-sdk/adapters", () => ({
 }));
 vi.mock("@/utils/action-approval.server", () => ({
   approvePendingAction: vi.fn(),
+  getStopAskingSuggestions: vi.fn(),
   rejectPendingAction: vi.fn(),
 }));
 
@@ -303,6 +306,7 @@ describe("handleApprovalRequestAction", () => {
     prisma.messagingChannel.findMany.mockResolvedValue([
       { id: "slack-channel", accessToken: "xoxb-token" },
     ] as any);
+    vi.mocked(getStopAskingSuggestions).mockResolvedValue([]);
   });
 
   it("approves only for the person who connected the app the card went to", async () => {
@@ -345,6 +349,35 @@ describe("handleApprovalRequestAction", () => {
     );
   });
 
+  it("points to Approvals when this approval completes a streak", async () => {
+    vi.mocked(approvePendingAction).mockResolvedValue(
+      ExecutedActionStatus.SUCCEEDED,
+    );
+    vi.mocked(getStopAskingSuggestions).mockResolvedValue([
+      {
+        ruleId: "rule-1",
+        ruleName: "Receipts",
+        actionType: ActionType.FORWARD,
+        since: new Date("2026-12-01T00:00:00.000Z"),
+      },
+    ]);
+    const { event } = makeSlackEvent({ actionId: APPROVE_ACTION_ID });
+
+    await handleApprovalRequestAction({ event, logger });
+
+    expect(getStopAskingSuggestions).toHaveBeenCalledWith({
+      emailAccountId: "account-1",
+      ruleId: "rule-1",
+    });
+    expect(slackChatUpdate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: expect.stringContaining(
+          `approved this ${STOP_ASKING_STREAK} times in a row`,
+        ),
+      }),
+    );
+  });
+
   it("rejects and shows the result on the card", async () => {
     const { event } = makeSlackEvent({ actionId: REJECT_ACTION_ID });
 
@@ -355,6 +388,7 @@ describe("handleApprovalRequestAction", () => {
       emailAccountId: "account-1",
     });
     expect(approvePendingAction).not.toHaveBeenCalled();
+    expect(getStopAskingSuggestions).not.toHaveBeenCalled();
     expect(slackChatUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
         text: expect.stringContaining("Nothing was run."),

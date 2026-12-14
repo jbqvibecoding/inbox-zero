@@ -13,6 +13,7 @@ import {
   ExecutedActionStatus,
   ExecutedRuleStatus,
 } from "@/generated/prisma/enums";
+import { STOP_ASKING_STREAK } from "@/utils/action-approval";
 
 vi.mock("server-only", () => ({}));
 
@@ -50,6 +51,8 @@ describe.skipIf(!RUN_DB_TESTS)(
     let approvePendingAction: typeof import("@/utils/action-approval.server").approvePendingAction;
     let rejectPendingAction: typeof import("@/utils/action-approval.server").rejectPendingAction;
     let expireStaleApprovals: typeof import("@/utils/action-approval.server").expireStaleApprovals;
+    let getStopAskingSuggestions: typeof import("@/utils/action-approval.server").getStopAskingSuggestions;
+    let stopRequiringApproval: typeof import("@/utils/rule/rule").stopRequiringApproval;
     let logger: import("@/utils/logger").Logger;
     let owner: { id: string; email: string; userId: string };
     let otherAccount: { id: string; email: string; userId: string };
@@ -60,8 +63,13 @@ describe.skipIf(!RUN_DB_TESTS)(
 
     beforeAll(async () => {
       prisma = (await import("@/utils/prisma")).default;
-      ({ approvePendingAction, rejectPendingAction, expireStaleApprovals } =
-        await import("@/utils/action-approval.server"));
+      ({
+        approvePendingAction,
+        rejectPendingAction,
+        expireStaleApprovals,
+        getStopAskingSuggestions,
+      } = await import("@/utils/action-approval.server"));
+      ({ stopRequiringApproval } = await import("@/utils/rule/rule"));
       logger = (await import("@/utils/logger")).createScopedLogger(
         "action-approval-test",
       );
@@ -205,6 +213,132 @@ describe.skipIf(!RUN_DB_TESTS)(
         stale.id,
       );
     });
+
+    test("suggests no longer asking after a streak of approvals since the rule changed, and stops asking", async () => {
+      const rule = await prisma.rule.create({
+        data: { name: "Receipts", emailAccountId: owner.id },
+      });
+      const forward = await prisma.action.create({
+        data: {
+          ruleId: rule.id,
+          emailAccountId: owner.id,
+          type: ActionType.FORWARD,
+          to: "accountant@example.com",
+          requireApproval: true,
+        },
+      });
+      const minutesAfterRuleChange = (minutes: number) =>
+        new Date(forward.updatedAt.getTime() + minutes * 60_000);
+
+      // An approval of the rule's earlier version doesn't count.
+      await createDecision(
+        rule.id,
+        ActionApprovalStatus.APPROVED,
+        minutesAfterRuleChange(-1),
+      );
+      for (let minute = 1; minute < STOP_ASKING_STREAK; minute++) {
+        await createDecision(
+          rule.id,
+          ActionApprovalStatus.APPROVED,
+          minutesAfterRuleChange(minute),
+        );
+      }
+      expect(
+        await getStopAskingSuggestions({ emailAccountId: owner.id }),
+      ).toEqual([]);
+
+      await createDecision(
+        rule.id,
+        ActionApprovalStatus.APPROVED,
+        minutesAfterRuleChange(STOP_ASKING_STREAK),
+      );
+      expect(
+        await getStopAskingSuggestions({ emailAccountId: owner.id }),
+      ).toEqual([
+        expect.objectContaining({
+          ruleId: rule.id,
+          ruleName: "Receipts",
+          actionType: ActionType.FORWARD,
+        }),
+      ]);
+      expect(
+        await getStopAskingSuggestions({ emailAccountId: otherAccount.id }),
+      ).toEqual([]);
+
+      await stopRequiringApproval({
+        ruleId: rule.id,
+        emailAccountId: owner.id,
+        actionType: ActionType.FORWARD,
+      });
+
+      expect(
+        await prisma.action.findUniqueOrThrow({
+          where: { id: forward.id },
+          select: { requireApproval: true },
+        }),
+      ).toEqual({ requireApproval: false });
+      expect(
+        await getStopAskingSuggestions({ emailAccountId: owner.id }),
+      ).toEqual([]);
+    });
+
+    test("a rejection ends the streak", async () => {
+      const rule = await prisma.rule.create({
+        data: { name: "Support", emailAccountId: owner.id },
+      });
+      const forward = await prisma.action.create({
+        data: {
+          ruleId: rule.id,
+          emailAccountId: owner.id,
+          type: ActionType.FORWARD,
+          to: "team@example.com",
+          requireApproval: true,
+        },
+      });
+      for (let minute = 1; minute <= STOP_ASKING_STREAK; minute++) {
+        await createDecision(
+          rule.id,
+          ActionApprovalStatus.APPROVED,
+          new Date(forward.updatedAt.getTime() + minute * 60_000),
+        );
+      }
+      await createDecision(
+        rule.id,
+        ActionApprovalStatus.REJECTED,
+        new Date(
+          forward.updatedAt.getTime() + (STOP_ASKING_STREAK + 1) * 60_000,
+        ),
+      );
+
+      expect(
+        await getStopAskingSuggestions({ emailAccountId: owner.id }),
+      ).toEqual([]);
+    });
+
+    async function createDecision(
+      ruleId: string,
+      approvalStatus: ActionApprovalStatus,
+      approvalDecidedAt: Date,
+    ) {
+      await prisma.executedRule.create({
+        data: {
+          emailAccountId: owner.id,
+          ruleId,
+          messageId: `message-${approvalDecidedAt.getTime()}`,
+          threadId: `thread-${approvalDecidedAt.getTime()}`,
+          automated: true,
+          status: ExecutedRuleStatus.APPLIED,
+          actionItems: {
+            create: {
+              type: ActionType.FORWARD,
+              to: "accountant@example.com",
+              approvalStatus,
+              approvalDecidedAt,
+            },
+          },
+        },
+      });
+    }
 
     async function getApproval(id: string) {
       const action = await prisma.executedAction.findUniqueOrThrow({
