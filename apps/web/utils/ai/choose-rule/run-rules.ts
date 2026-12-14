@@ -25,6 +25,7 @@ import type {
 import { serializeMatchReasons } from "@/utils/ai/choose-rule/types";
 import { sanitizeActionFields } from "@/utils/action-item";
 import { shouldHoldForApproval } from "@/utils/action-approval";
+import { sendApprovalRequests } from "@/utils/messaging/approval-requests";
 import { extractEmailAddress } from "@/utils/email";
 import { filterNullProperties } from "@/utils";
 import { analyzeSenderPattern } from "@/utils/ai/choose-rule/analyze-sender-pattern";
@@ -537,6 +538,21 @@ async function executeMatchedRule(
       event: FIRST_TIME_EVENTS.FIRST_AUTOMATED_RULE_RUN,
     }),
   );
+
+  const pendingApprovals = executedRule.actionItems.filter(
+    (action) => action.approvalStatus === ActionApprovalStatus.PENDING,
+  );
+  if (pendingApprovals.length) {
+    after(() =>
+      sendApprovalRequests({
+        emailAccountId: emailAccount.id,
+        ruleName: rule.name,
+        actions: pendingApprovals,
+        email: message,
+        logger,
+      }),
+    );
+  }
 
   // Re-saving a pattern that was itself the match teaches us nothing, and it would
   // overwrite how the pattern was originally learned. Taking a message out of junk

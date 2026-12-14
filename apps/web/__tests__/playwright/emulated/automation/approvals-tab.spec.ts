@@ -47,7 +47,7 @@ test("approves and rejects actions waiting for approval", async ({
 
   await webhookRow.getByRole("button", { name: "Reject", exact: true }).click();
   await expect(
-    page.getByText("Rejected. Nothing was run.", { exact: true }),
+    page.getByText("Nothing was run.", { exact: true }),
   ).toBeVisible();
   await expect(webhookRow).toHaveCount(0);
 

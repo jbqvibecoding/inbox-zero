@@ -12,7 +12,7 @@ import {
   sendFollowUpNotification,
   type FollowUpNotificationChannel,
 } from "@/utils/follow-up/send-follow-up-notification";
-import { parseFollowUpNotificationDeliveries } from "@/utils/follow-up/notification-deliveries";
+import { parseMessagingNotificationDeliveries } from "@/utils/messaging/notification-deliveries";
 import { ThreadTrackerType, SystemType } from "@/generated/prisma/enums";
 import type { EmailProvider, EmailLabel } from "@/utils/email/types";
 import type { ParsedMessage } from "@/utils/types";
@@ -647,7 +647,7 @@ async function processFollowUpsForType({
                 where: { id: tracker.id },
                 data: {
                   followUpNotifications: [
-                    ...parseFollowUpNotificationDeliveries(
+                    ...parseMessagingNotificationDeliveries(
                       tracker.followUpNotifications,
                     ),
                     ...notificationDeliveries,

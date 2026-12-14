@@ -14,6 +14,21 @@ export function getSlackTeamId(raw: unknown): string | null {
   );
 }
 
+// Teams channels store the tenant as their team, or the conversation when a
+// message carries no tenant.
+export function getTeamsTeamId(event: ActionEvent): string | null {
+  const raw = event.raw as {
+    channelData?: { tenant?: { id?: unknown } };
+    conversation?: { id?: unknown };
+  } | null;
+
+  return (
+    normalizeIdentifier(raw?.channelData?.tenant?.id) ??
+    normalizeIdentifier(raw?.conversation?.id) ??
+    normalizeIdentifier(event.thread?.channelId)
+  );
+}
+
 export function getTelegramChatId(event: ActionEvent): string | null {
   const rawChatId =
     (event.raw as { message?: { chat?: { id?: string | number } } })?.message

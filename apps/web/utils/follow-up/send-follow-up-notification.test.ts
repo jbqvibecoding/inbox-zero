@@ -10,7 +10,7 @@ import {
   sendFollowUpNotification,
   type FollowUpNotificationChannel,
 } from "./send-follow-up-notification";
-import { parseFollowUpNotificationDeliveries } from "./notification-deliveries";
+import { parseMessagingNotificationDeliveries } from "@/utils/messaging/notification-deliveries";
 import { FOLLOW_UP_MARK_DONE_ACTION_ID } from "./follow-up-actions";
 import {
   resolveSlackRouteDestination,
@@ -245,7 +245,7 @@ describe("sendFollowUpNotification", () => {
   });
 });
 
-describe("parseFollowUpNotificationDeliveries", () => {
+describe("parseMessagingNotificationDeliveries", () => {
   it("keeps valid persisted delivery handles", () => {
     const deliveries = [
       {
@@ -262,12 +262,14 @@ describe("parseFollowUpNotificationDeliveries", () => {
       },
     ];
 
-    expect(parseFollowUpNotificationDeliveries(deliveries)).toEqual(deliveries);
+    expect(parseMessagingNotificationDeliveries(deliveries)).toEqual(
+      deliveries,
+    );
   });
 
   it("drops malformed persisted delivery handles", () => {
     expect(
-      parseFollowUpNotificationDeliveries([
+      parseMessagingNotificationDeliveries([
         {
           messagingChannelId: "channel-1",
           provider: MessagingProvider.SLACK,
@@ -275,7 +277,7 @@ describe("parseFollowUpNotificationDeliveries", () => {
         },
       ]),
     ).toEqual([]);
-    expect(parseFollowUpNotificationDeliveries({})).toEqual([]);
-    expect(parseFollowUpNotificationDeliveries(null)).toEqual([]);
+    expect(parseMessagingNotificationDeliveries({})).toEqual([]);
+    expect(parseMessagingNotificationDeliveries(null)).toEqual([]);
   });
 });

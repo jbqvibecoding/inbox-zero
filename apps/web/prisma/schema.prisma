@@ -875,7 +875,7 @@ model ExecutedAction {
   messagingMessageStatus MessagingMessageStatus?
   approvalStatus         ActionApprovalStatus? // Null when the action ran without asking
   approvalDecidedAt      DateTime?
-  approvalNotifications  Json? // Chat-app cards asking for this approval; see utils/messaging/approval-requests.ts
+  approvalNotifications  Json? // Chat-app cards asking for this approval: MessagingNotificationDelivery[]
 
   // optional extra fields to be used with the action
   label               String?

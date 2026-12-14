@@ -13,9 +13,9 @@ import { createSlackClient } from "@/utils/messaging/providers/slack/client";
 import { disableSlackLinkUnfurls } from "@/utils/messaging/providers/slack/send";
 import { getMessagingAdapterRegistry } from "@/utils/messaging/chat-sdk/adapters";
 import {
-  parseFollowUpNotificationDeliveries,
-  type FollowUpNotificationDelivery,
-} from "./notification-deliveries";
+  parseMessagingNotificationDeliveries,
+  type MessagingNotificationDelivery,
+} from "@/utils/messaging/notification-deliveries";
 
 export async function getOrCreateFollowUpLabel(
   provider: EmailProvider,
@@ -313,7 +313,7 @@ async function replaceFollowUpNotificationsWithReplyReceivedState({
     const claimedAt = new Date();
     const claimedTrackers: {
       id: string;
-      notifications: FollowUpNotificationDelivery[];
+      notifications: MessagingNotificationDelivery[];
     }[] = [];
 
     for (const tracker of trackers) {
@@ -415,7 +415,7 @@ async function replaceFollowUpNotification({
   card,
   logger,
 }: {
-  notification: FollowUpNotificationDelivery;
+  notification: MessagingNotificationDelivery;
   channel: FollowUpNotificationChannelForCleanup | undefined;
   card: CardElement;
   logger: Logger;
@@ -490,7 +490,7 @@ function buildFollowUpNotificationCleanupClaim({
 }: {
   claimId: string;
   claimedAt: Date;
-  notifications: FollowUpNotificationDelivery[];
+  notifications: MessagingNotificationDelivery[];
 }): Prisma.InputJsonObject {
   return {
     type: FOLLOW_UP_NOTIFICATION_CLEANUP_CLAIM_TYPE,
@@ -503,8 +503,8 @@ function buildFollowUpNotificationCleanupClaim({
 function getClaimableFollowUpNotifications(
   value: unknown,
   now: Date,
-): FollowUpNotificationDelivery[] {
-  const notifications = parseFollowUpNotificationDeliveries(value);
+): MessagingNotificationDelivery[] {
+  const notifications = parseMessagingNotificationDeliveries(value);
   if (notifications.length > 0) return notifications;
 
   if (!value || typeof value !== "object" || Array.isArray(value)) return [];
@@ -523,5 +523,5 @@ function getClaimableFollowUpNotifications(
     return [];
   }
 
-  return parseFollowUpNotificationDeliveries(claim.notifications);
+  return parseMessagingNotificationDeliveries(claim.notifications);
 }

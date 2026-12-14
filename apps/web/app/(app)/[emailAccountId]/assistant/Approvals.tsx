@@ -21,8 +21,9 @@ import {
   rejectActionAction,
 } from "@/utils/actions/action-approval";
 import {
+  APPROVAL_DECISION_MESSAGES,
   APPROVAL_EXPIRY_DAYS,
-  type ApprovalOutcome,
+  type ApprovalDecision,
 } from "@/utils/action-approval";
 import { getActionErrorMessage } from "@/utils/error";
 import type { ParsedMessage } from "@/utils/types";
@@ -92,7 +93,7 @@ function ApprovalRow({
     approveActionAction.bind(null, emailAccountId),
     {
       onSuccess: ({ data }) => {
-        if (data) showApprovalOutcome(data.outcome);
+        if (data) showApprovalDecision(data.outcome);
         onDecided();
       },
       onError: (error) => {
@@ -106,7 +107,7 @@ function ApprovalRow({
     rejectActionAction.bind(null, emailAccountId),
     {
       onSuccess: () => {
-        toastSuccess({ description: "Rejected. Nothing was run." });
+        showApprovalDecision("REJECTED");
         onDecided();
       },
       onError: (error) => {
@@ -178,45 +179,9 @@ function ApprovalRow({
   );
 }
 
-function showApprovalOutcome(outcome: ApprovalOutcome) {
-  const { tone, title, description } = APPROVAL_OUTCOME_MESSAGES[outcome];
+function showApprovalDecision(decision: ApprovalDecision) {
+  const { tone, title, description } = APPROVAL_DECISION_MESSAGES[decision];
   if (tone === "success") toastSuccess({ title, description });
   else if (tone === "error") toastError({ title, description });
   else toastInfo({ title, description });
 }
-
-const APPROVAL_OUTCOME_MESSAGES: Record<
-  ApprovalOutcome,
-  { tone: "success" | "info" | "error"; title: string; description: string }
-> = {
-  SUCCEEDED: {
-    tone: "success",
-    title: "Approved",
-    description: "The action ran.",
-  },
-  SKIPPED: {
-    tone: "info",
-    title: "Approved",
-    description: "There was nothing left for this action to do.",
-  },
-  FAILED: {
-    tone: "error",
-    title: "Approved, but the action failed",
-    description: "Something went wrong while running it.",
-  },
-  EXPIRED: {
-    tone: "info",
-    title: "Expired",
-    description: `This waited more than ${APPROVAL_EXPIRY_DAYS} days, so it didn't run.`,
-  },
-  ALREADY_REPLIED: {
-    tone: "info",
-    title: "Reply not sent",
-    description: "You already replied in this thread.",
-  },
-  EMAIL_MISSING: {
-    tone: "info",
-    title: "Not run",
-    description: "The email no longer exists.",
-  },
-};

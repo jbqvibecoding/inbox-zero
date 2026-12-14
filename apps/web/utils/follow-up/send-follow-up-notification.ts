@@ -32,7 +32,7 @@ import {
   truncateSnippet,
 } from "@/utils/follow-up/copy";
 import { FOLLOW_UP_MARK_DONE_ACTION_ID } from "@/utils/follow-up/follow-up-actions";
-import type { FollowUpNotificationDelivery } from "@/utils/follow-up/notification-deliveries";
+import type { MessagingNotificationDelivery } from "@/utils/messaging/notification-deliveries";
 
 const TELEGRAM_SNIPPET_MAX_CHARS = 3000;
 
@@ -92,8 +92,8 @@ export async function sendFollowUpNotification({
 }: FollowUpNotificationContent & {
   channels: FollowUpNotificationChannel[];
   logger: Logger;
-}): Promise<FollowUpNotificationDelivery[]> {
-  const deliveryPromises: Promise<FollowUpNotificationDelivery | null>[] = [];
+}): Promise<MessagingNotificationDelivery[]> {
+  const deliveryPromises: Promise<MessagingNotificationDelivery | null>[] = [];
 
   for (const channel of channels) {
     const route = getMessagingRoute(
@@ -151,7 +151,7 @@ export async function sendFollowUpNotification({
   if (deliveryPromises.length === 0) return [];
 
   const results = await Promise.allSettled(deliveryPromises);
-  const deliveries: FollowUpNotificationDelivery[] = [];
+  const deliveries: MessagingNotificationDelivery[] = [];
   for (const result of results) {
     if (result.status === "rejected") {
       logger.error("Follow-up delivery channel failed", {
@@ -178,7 +178,7 @@ async function sendFollowUpViaSlack({
   route: { targetId: string; targetType: MessagingRouteTargetType };
   content: FollowUpNotificationContent;
   logger: Logger;
-}): Promise<FollowUpNotificationDelivery | null> {
+}): Promise<MessagingNotificationDelivery | null> {
   const destination = await resolveSlackRouteDestination({
     accessToken,
     route,
@@ -215,7 +215,7 @@ async function sendFollowUpViaAutomationMessage({
   route: { targetId: string; targetType: MessagingRouteTargetType };
   text: string;
   logger: Logger;
-}): Promise<FollowUpNotificationDelivery | null> {
+}): Promise<MessagingNotificationDelivery | null> {
   const response = await sendAutomationMessage({
     channel,
     route,
@@ -243,7 +243,7 @@ async function sendFollowUpViaTelegram({
   route: { targetId: string; targetType: MessagingRouteTargetType };
   content: FollowUpNotificationContent;
   logger: Logger;
-}): Promise<FollowUpNotificationDelivery | null> {
+}): Promise<MessagingNotificationDelivery | null> {
   const destination =
     route.targetId || channel.teamId || channel.providerUserId;
 

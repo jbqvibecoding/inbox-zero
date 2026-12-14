@@ -4,9 +4,9 @@ import { MessagingProvider } from "@/generated/prisma/enums";
 import { Prisma } from "@/generated/prisma/client";
 import type { Logger } from "@/utils/logger";
 import {
-  parseFollowUpNotificationDeliveries,
-  type FollowUpNotificationDelivery,
-} from "@/utils/follow-up/notification-deliveries";
+  parseMessagingNotificationDeliveries,
+  type MessagingNotificationDelivery,
+} from "@/utils/messaging/notification-deliveries";
 import {
   getSlackTeamId,
   getTelegramChatId,
@@ -71,7 +71,7 @@ export async function handleFollowUpReminderAction({
     return;
   }
 
-  const storedNotifications = parseFollowUpNotificationDeliveries(
+  const storedNotifications = parseMessagingNotificationDeliveries(
     tracker.followUpNotifications,
   );
   const card = buildResolvedCard();
@@ -141,7 +141,7 @@ async function replaceStoredResolvedCards({
   logger,
 }: {
   emailAccountId: string;
-  notifications: FollowUpNotificationDelivery[];
+  notifications: MessagingNotificationDelivery[];
   card: CardElement;
   logger: Logger;
 }): Promise<boolean> {

@@ -47,7 +47,11 @@ import {
 import { createScopedLogger, type Logger } from "@/utils/logger";
 import { consumeMessagingLinkCode } from "@/utils/messaging/chat-sdk/link-code-consume";
 import type { MessagingPlatform } from "@/utils/messaging/platforms";
-import { getSlackTeamId } from "@/utils/messaging/action-event-identifiers";
+import {
+  getSlackTeamId,
+  getTeamsTeamId,
+} from "@/utils/messaging/action-event-identifiers";
+import { TEAMS_AI_GENERATED_CONTENT_NOTICE } from "@/utils/messaging/providers/teams/ai-content-notice";
 import { buildPendingEmailPreview } from "@/utils/messaging/pending-email-preview";
 import { markdownToSlackMrkdwn } from "@/utils/messaging/providers/slack/format";
 import {
@@ -65,6 +69,10 @@ import {
   FOLLOW_UP_REMINDER_ACTION_IDS,
   handleFollowUpReminderAction,
 } from "@/utils/follow-up/follow-up-actions";
+import {
+  APPROVAL_REQUEST_ACTION_IDS,
+  handleApprovalRequestAction,
+} from "@/utils/messaging/approval-requests";
 import {
   handleRuleNotificationAction,
   handleSlackRuleNotificationModalSubmit,
@@ -96,7 +104,6 @@ const SLACK_SECTION_MAX_CHARS = 3000;
 const SLACK_DRAFT_SECTIONS_PER_CARD = 47;
 const LEGACY_PENDING_EMAIL_CONFIRM_ACTION_ID =
   "assistant_confirm_pending_email";
-const TEAMS_AI_GENERATED_CONTENT_NOTICE = `AI-generated content may be inaccurate. Review before using it. Report objectionable AI-generated content to ${env.NEXT_PUBLIC_SUPPORT_EMAIL}.`;
 const AFFIRMATIVE_REACTION_EMOJI_TOKENS = new Set(["👍", "✅", "☑", "✔"]);
 const AFFIRMATIVE_REACTION_ALIASES = new Set([
   "+1",
@@ -496,6 +503,14 @@ function registerMessagingHandlers({
   bot.onAction([...FOLLOW_UP_REMINDER_ACTION_IDS], async (event) => {
     const handlerLogger = getHandlerLogger();
     await handleFollowUpReminderAction({
+      event,
+      logger: handlerLogger,
+    });
+  });
+
+  bot.onAction([...APPROVAL_REQUEST_ACTION_IDS], async (event) => {
+    const handlerLogger = getHandlerLogger();
+    await handleApprovalRequestAction({
       event,
       logger: handlerLogger,
     });
@@ -1602,15 +1617,7 @@ function getTeamIdFromActionEvent({
 }): string | null {
   if (provider === "slack") return getSlackTeamId(event.raw);
 
-  if (provider === "teams") {
-    const rawEvent = event.raw as TeamsRawActivity | null | undefined;
-    const tenantId = rawEvent?.channelData?.tenant?.id?.trim();
-    if (tenantId) return tenantId;
-
-    const conversationId =
-      rawEvent?.conversation?.id?.trim() || event.thread?.channelId?.trim();
-    return conversationId || null;
-  }
+  if (provider === "teams") return getTeamsTeamId(event);
 
   const chatId =
     (event.raw as { message?: { chat?: { id?: number | string } } })?.message
