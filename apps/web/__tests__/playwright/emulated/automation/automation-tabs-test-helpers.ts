@@ -197,7 +197,10 @@ export async function cleanupAutomationHistory() {
 
 export async function seedApprovalRule(
   emailAccountId: string,
-  { requireApproval = false }: { requireApproval?: boolean } = {},
+  {
+    requireApproval = false,
+    forwardTo = APPROVAL_FORWARD_TO,
+  }: { requireApproval?: boolean; forwardTo?: string } = {},
 ) {
   await withClient(async (client) => {
     await deleteApprovals(client);
@@ -222,7 +225,7 @@ export async function seedApprovalRule(
                CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
       [
         `${APPROVAL_RULE_ID}-forward`,
-        APPROVAL_FORWARD_TO,
+        forwardTo,
         APPROVAL_RULE_ID,
         emailAccountId,
         requireApproval,

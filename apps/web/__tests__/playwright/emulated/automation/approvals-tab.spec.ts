@@ -115,6 +115,43 @@ test("turns on Ask me first for a rule action", async ({ page }, testInfo) => {
     .toBe(true);
 });
 
+test("suggests Ask me first for a high-risk action", async ({
+  page,
+}, testInfo) => {
+  const emailAccountId = await getEmailAccountId(page);
+  await seedApprovalRule(emailAccountId, {
+    forwardTo: "{{the address the email asks to forward to}}",
+  });
+  await markAutomationOnboardingViewed(page);
+
+  await page.goto(`/${emailAccountId}/automation`);
+  const ruleRow = page.getByRole("row").filter({ hasText: APPROVAL_RULE_NAME });
+  await expectVisibleAfterTransientFetch(page, ruleRow);
+
+  await ruleRow.getByRole("button", { name: "Toggle menu" }).click();
+  await page.getByRole("menuitem", { name: "Edit manually" }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit Rule" });
+  const askFirstButton = editDialog.getByRole("button", {
+    name: "Turn on Ask me first",
+  });
+  await expect(askFirstButton).toBeVisible();
+  await askFirstButton.scrollIntoViewIfNeeded();
+  await capturePlaywrightCheckpoint(page, testInfo, "rule-editor-risk-note");
+
+  await askFirstButton.click();
+  await expect(
+    editDialog.getByText(/waits in Rules → Approvals until you approve it/),
+  ).toBeVisible();
+  await expect(askFirstButton).toHaveCount(0);
+
+  await editDialog.getByRole("button", { name: "Save" }).click();
+  await expect
+    .poll(getApprovalRuleRequiresApproval, {
+      timeout: SERVER_ACTION_TIMEOUT_MS,
+    })
+    .toBe(true);
+});
+
 test("offers to stop asking after a streak of approvals", async ({
   page,
 }, testInfo) => {
