@@ -11,6 +11,7 @@ import {
   getExtraAvailableActionsForRuleEditor,
 } from "@/utils/ai/rule/action-availability";
 import { delayInMinutesLlmSchema } from "@/utils/actions/rule.validation";
+import { canActionRequireApproval } from "@/utils/action-approval";
 import {
   AI_INSTRUCTIONS_PROMPT_DESCRIPTION,
   INVALID_STATIC_FROM_MESSAGE,
@@ -174,7 +175,6 @@ export type RuleAction = {
   type: ActionType;
   fields?: RuleActionFields | null;
   delayInMinutes?: number | null;
-  // Set only by the web rule editor; deliberately absent from the LLM schema below.
   requireApproval?: boolean | null;
 };
 
@@ -282,9 +282,19 @@ function createActionObjectSchema(
       type: z.literal(type),
       fields,
       delayInMinutes: delayInMinutesLlmSchema,
+      ...(canActionRequireApproval(type) && {
+        requireApproval: requireApprovalLlmSchema,
+      }),
     })
     .describe(description ?? getActionTypeDescription(type));
 }
+
+const requireApprovalLlmSchema = z
+  .boolean()
+  .nullish()
+  .describe(
+    "true holds this action until the user approves it. Set it only when the user asks to approve or be asked first (true), or to stop being asked (false). Omit it to keep the current setting. A delay is ignored when true.",
+  );
 
 function getActionTypeDescription(type: ActionType) {
   switch (type) {

@@ -310,6 +310,71 @@ describe.runIf(shouldRunEval)("Eval: assistant chat rule creation", () => {
 
       expect(pass).toBe(true);
     }, 120_000);
+
+    test("holds a forward for approval when the user asks to be asked first", async () => {
+      const request =
+        "Create a rule called Invoices that forwards vendor invoices to accountant@example.com, but ask me before forwarding each one.";
+      const { toolCalls, actual } = await runAssistantChat({
+        emailAccount,
+        messages: [{ role: "user", content: request }],
+      });
+
+      const createCall = getLastMatchingToolCall(
+        toolCalls,
+        "createRule",
+        isCreateRuleInput,
+      )?.input;
+      const forwardActions =
+        createCall?.actions.filter(
+          (action) => action.type === ActionType.FORWARD,
+        ) ?? [];
+
+      const pass =
+        forwardActions.length > 0 &&
+        forwardActions.every((action) => action.requireApproval === true);
+
+      evalReporter.record({
+        testName: "create forward rule that asks first",
+        model: model.label,
+        pass,
+        actual: createCall
+          ? `${actual} | actions=${summarizeApprovals(createCall.actions)}`
+          : actual,
+      });
+
+      expect(pass).toBe(true);
+    }, 120_000);
+
+    test("does not hold actions for approval unless the user asks", async () => {
+      const request =
+        "Create a rule called Receipts that forwards receipts to bookkeeping@example.com.";
+      const { toolCalls, actual } = await runAssistantChat({
+        emailAccount,
+        messages: [{ role: "user", content: request }],
+      });
+
+      const createCall = getLastMatchingToolCall(
+        toolCalls,
+        "createRule",
+        isCreateRuleInput,
+      )?.input;
+
+      const pass =
+        !!createCall &&
+        hasActionType(createCall.actions, ActionType.FORWARD) &&
+        createCall.actions.every((action) => action.requireApproval !== true);
+
+      evalReporter.record({
+        testName: "create forward rule without asking first",
+        model: model.label,
+        pass,
+        actual: createCall
+          ? `${actual} | actions=${summarizeApprovals(createCall.actions)}`
+          : actual,
+      });
+
+      expect(pass).toBe(true);
+    }, 120_000);
   });
 
   afterAll(() => {
@@ -346,6 +411,7 @@ type CreateRuleInput = {
     fields?: {
       label?: string | null;
     } | null;
+    requireApproval?: boolean | null;
   }>;
 };
 
@@ -391,6 +457,16 @@ function hasLabelAction(
 
 function summarizeActionTypes(actions: Array<{ type: ActionType }>) {
   return actions.map((action) => action.type).join(",");
+}
+
+function summarizeApprovals(
+  actions: Array<{ type: ActionType; requireApproval?: boolean | null }>,
+) {
+  return actions
+    .map((action) =>
+      action.requireApproval ? `${action.type}(ask first)` : action.type,
+    )
+    .join(",");
 }
 
 function summarizeToolCall(toolCall: { toolName: string; input: unknown }) {

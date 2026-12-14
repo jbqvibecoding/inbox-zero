@@ -220,6 +220,47 @@ describe.runIf(shouldRunEval)(
           },
           TIMEOUT,
         );
+
+        test(
+          "holds an added action for approval when the user asks to be asked first",
+          async () => {
+            const { toolCalls, actual } = await runAssistantChat({
+              emailAccount,
+              messages: [
+                {
+                  role: "user",
+                  content:
+                    "Also forward my Notification emails to ops@example.com, but ask me before forwarding.",
+                },
+              ],
+            });
+
+            const updateCall = getLastRuleActionsUpdate(toolCalls);
+            const forwardActions =
+              updateCall?.actions.filter(
+                (action) => action.type === ActionType.FORWARD,
+              ) ?? [];
+
+            const pass =
+              !!updateCall &&
+              updateCall.ruleName === "Notification" &&
+              forwardActions.length > 0 &&
+              forwardActions.every(
+                (action) => action.requireApproval === true,
+              ) &&
+              hasLabelAction(updateCall.actions, "Notification");
+
+            evalReporter.record({
+              testName: "added action asks first",
+              model: model.label,
+              pass,
+              actual,
+            });
+
+            expect(pass).toBe(true);
+          },
+          TIMEOUT,
+        );
       },
     );
 

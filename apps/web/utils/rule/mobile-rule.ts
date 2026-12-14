@@ -46,7 +46,9 @@ export function toCreateRuleBodyFromAiRule(
       folderName: action.fields?.folderName
         ? { value: action.fields.folderName }
         : undefined,
-      delayInMinutes: action.delayInMinutes,
+      // An action held for approval runs when the user approves it.
+      delayInMinutes: action.requireApproval ? null : action.delayInMinutes,
+      requireApproval: action.requireApproval,
     })),
   };
 }

@@ -249,6 +249,41 @@ describe("createRuleSchema", () => {
     expect(result.success).toBe(true);
   });
 
+  it("lets the AI ask the user first only on actions that can wait for approval", () => {
+    const result = createRuleSchema(provider).safeParse({
+      ...buildRule({
+        type: ActionType.FORWARD,
+        fields: { to: "accountant@example.com" },
+        delayInMinutes: null,
+        requireApproval: true,
+      }),
+      condition: {
+        conditionalOperator: null,
+        aiInstructions: "Invoices from vendors",
+        static: null,
+      },
+    });
+    const labelResult = createRuleSchema(provider).safeParse({
+      ...buildRule({
+        type: ActionType.LABEL,
+        fields: { label: "Invoices" },
+        delayInMinutes: null,
+        requireApproval: true,
+      }),
+      condition: {
+        conditionalOperator: null,
+        aiInstructions: "Invoices from vendors",
+        static: null,
+      },
+    });
+
+    expect(result.success && result.data.actions[0].requireApproval).toBe(true);
+    expect(labelResult.success).toBe(true);
+    expect(
+      labelResult.success && labelResult.data.actions[0],
+    ).not.toHaveProperty("requireApproval");
+  });
+
   it("accepts ARCHIVE actions with an empty fields object", () => {
     const result = createRuleSchema(provider).safeParse({
       ...buildRule({

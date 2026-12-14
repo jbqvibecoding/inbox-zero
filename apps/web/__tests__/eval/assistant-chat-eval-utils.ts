@@ -44,6 +44,7 @@ export type UpdateRuleActionsInput = {
       label?: string | null;
     } | null;
     delayInMinutes?: number | null;
+    requireApproval?: boolean | null;
   }>;
 };
 

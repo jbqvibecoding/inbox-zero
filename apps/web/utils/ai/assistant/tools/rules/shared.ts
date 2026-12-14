@@ -65,6 +65,7 @@ export function buildCreateRuleSchemaFromChatToolInput(
         ? buildProviderRuleActionFields({ provider, fields: action.fields })
         : null,
       delayInMinutes: action.delayInMinutes ?? null,
+      requireApproval: action.requireApproval ?? null,
     })),
   };
 }

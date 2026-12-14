@@ -1,6 +1,6 @@
 import { type InferUITool, tool } from "ai";
 import { z } from "zod";
-import { LogicalOperator } from "@/generated/prisma/enums";
+import { type ActionType, LogicalOperator } from "@/generated/prisma/enums";
 import type { Logger } from "@/utils/logger";
 import prisma from "@/utils/prisma";
 import { filterNullProperties } from "@/utils";
@@ -9,6 +9,10 @@ import {
   type RuleAction,
 } from "@/utils/ai/rule/create-rule-schema";
 import { isDuplicateError } from "@/utils/prisma-helpers";
+import {
+  inheritApprovalSettings,
+  shouldHoldForApproval,
+} from "@/utils/action-approval";
 import {
   partialUpdateRule,
   setRuleEnabled,
@@ -145,6 +149,7 @@ export const updateRuleTool = ({
                 url: true,
                 folderName: true,
                 delayInMinutes: true,
+                requireApproval: true,
               },
             },
           },
@@ -206,6 +211,9 @@ export const updateRuleTool = ({
             }),
           ),
           delayInMinutes: action.delayInMinutes,
+          ...(shouldHoldForApproval(action) && {
+            requireApproval: true as const,
+          }),
         }));
         const requestedChangesAlreadyMatchRule = !ruleUpdateHasChanges({
           updates,
@@ -266,6 +274,7 @@ export const updateRuleTool = ({
                 fields: action.fields ?? {},
               }),
               delayInMinutes: action.delayInMinutes ?? null,
+              requireApproval: action.requireApproval ?? null,
             })),
             provider,
             emailAccountId,
@@ -349,9 +358,10 @@ export type UpdateRuleOutput = {
   };
   updatedConditions?: PatchCondition;
   originalActions?: Array<{
-    type: string;
+    type: ActionType;
     fields: Record<string, string | null>;
     delayInMinutes?: number | null;
+    requireApproval?: true;
   }>;
   updatedActions?: RuleAction[];
   currentRule?: AssistantRuleSnapshot["rules"][number];
@@ -513,8 +523,16 @@ function actionsLookCopiedFromRule(
   actions: RuleAction[],
   originalActions: NonNullable<UpdateRuleOutput["originalActions"]>,
 ) {
+  // An action that leaves approval unset keeps the rule's current setting.
+  const resolvedActions = inheritApprovalSettings(
+    actions,
+    originalActions.map((action) => ({
+      type: action.type,
+      requireApproval: Boolean(action.requireApproval),
+    })),
+  );
   return (
-    JSON.stringify(actions.map(normalizeActionForComparison)) ===
+    JSON.stringify(resolvedActions.map(normalizeActionForComparison)) ===
     JSON.stringify(originalActions.map(normalizeActionForComparison))
   );
 }
@@ -522,11 +540,13 @@ function actionsLookCopiedFromRule(
 function normalizeActionForComparison(action: {
   delayInMinutes?: number | null;
   fields?: Record<string, string | null> | null;
+  requireApproval?: boolean | null;
   type: string;
 }) {
   return {
     type: action.type,
     delayInMinutes: action.delayInMinutes ?? null,
+    requireApproval: Boolean(action.requireApproval),
     fields: Object.fromEntries(
       Object.entries(action.fields ?? {})
         .map(([key, value]) => [key, normalizeNullableString(value)] as const)

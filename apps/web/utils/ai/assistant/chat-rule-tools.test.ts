@@ -7,6 +7,7 @@ import {
   SystemType,
 } from "@/generated/prisma/enums";
 import { createTestLogger } from "@/__tests__/helpers";
+import type { RuleAction } from "@/utils/ai/rule/create-rule-schema";
 import { createRuleTool } from "./tools/rules/create-rule-tool";
 import { updateRuleTool } from "./tools/rules/update-rule-tool";
 import { deleteRuleTool } from "./tools/rules/delete-rule-tool";
@@ -804,7 +805,7 @@ describe("rule tools show actions that wait for approval", () => {
             {
               type: ActionType.FORWARD,
               fields: { to: "accountant@example.com" },
-              requiresApproval: true,
+              requireApproval: true,
             },
             { type: ActionType.LABEL, fields: { label: "Invoices" } },
           ],
@@ -812,7 +813,86 @@ describe("rule tools show actions that wait for approval", () => {
       ],
     });
     if (!("rules" in result)) throw new Error("Expected rules");
-    expect(result.rules?.[0].actions[1]).not.toHaveProperty("requiresApproval");
+    expect(result.rules?.[0].actions[1]).not.toHaveProperty("requireApproval");
+  });
+
+  it("turns Ask me first on when that is the only change to an action", async () => {
+    mockAssistantRuleSnapshot([
+      { name: "Invoices", instructions: "Invoices", from: null },
+    ]);
+    mockPrisma.rule.findUnique.mockResolvedValue(
+      invoicesRuleWithForward({ requireApproval: false }),
+    );
+
+    const result = await updateInvoicesRule([
+      {
+        type: ActionType.FORWARD,
+        fields: { to: "accountant@example.com" },
+        delayInMinutes: null,
+        requireApproval: true,
+      },
+    ]);
+
+    expect(result.alreadyApplied).toBeUndefined();
+    expect(mockUpdateRuleActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actions: [
+          expect.objectContaining({
+            type: ActionType.FORWARD,
+            requireApproval: true,
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("turns Ask me first off when the user asks to stop being asked", async () => {
+    mockAssistantRuleSnapshot([
+      { name: "Invoices", instructions: "Invoices", from: null },
+    ]);
+    mockPrisma.rule.findUnique.mockResolvedValue(
+      invoicesRuleWithForward({ requireApproval: true }),
+    );
+
+    await updateInvoicesRule([
+      {
+        type: ActionType.FORWARD,
+        fields: { to: "accountant@example.com" },
+        delayInMinutes: null,
+        requireApproval: false,
+      },
+    ]);
+
+    expect(mockUpdateRuleActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actions: [
+          expect.objectContaining({
+            type: ActionType.FORWARD,
+            requireApproval: false,
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("does not count a copied action that leaves Ask me first out as a change", async () => {
+    mockAssistantRuleSnapshot([
+      { name: "Invoices", instructions: "Invoices", from: null },
+    ]);
+    mockPrisma.rule.findUnique.mockResolvedValue(
+      invoicesRuleWithForward({ requireApproval: true }),
+    );
+
+    const result = await updateInvoicesRule([
+      {
+        type: ActionType.FORWARD,
+        fields: { to: "accountant@example.com" },
+        delayInMinutes: null,
+      },
+    ]);
+
+    expect(result.alreadyApplied).toBe(true);
+    expect(mockUpdateRuleActions).not.toHaveBeenCalled();
   });
 
   it("reports when a matched action is still waiting for approval", async () => {
@@ -888,6 +968,47 @@ function mockAssistantRuleSnapshot(
     })),
     messagingChannels: [],
   });
+}
+
+function invoicesRuleWithForward({
+  requireApproval,
+}: {
+  requireApproval: boolean;
+}) {
+  return {
+    id: "rule-id",
+    name: "Invoices",
+    enabled: true,
+    updatedAt: new Date("2026-04-27T00:00:00.000Z"),
+    emailAccount: { rulesRevision: 3 },
+    instructions: "Invoices",
+    from: null,
+    to: null,
+    subject: null,
+    conditionalOperator: null,
+    actions: [
+      {
+        ...emptyActionFields(),
+        type: ActionType.FORWARD,
+        to: "accountant@example.com",
+        requireApproval,
+      },
+    ],
+  };
+}
+
+function updateInvoicesRule(actions: RuleAction[]) {
+  return updateRuleTool({
+    email: "user@example.com",
+    emailAccountId: "email-account-id",
+    provider: "google",
+    logger,
+    getRuleReadState: () => ({
+      readAt: Date.now(),
+      rulesRevision: 3,
+      ruleUpdatedAtByName: new Map([["Invoices", "2026-04-27T00:00:00.000Z"]]),
+    }),
+  }).execute({ ruleName: "Invoices", updates: { actions } });
 }
 
 function vendorBillingRuleWithActions() {

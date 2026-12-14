@@ -43,7 +43,7 @@ export type AssistantRuleSnapshot = {
         folderName: string | null;
       }>;
       delayInMinutes?: number | null;
-      requiresApproval?: true;
+      requireApproval?: true;
     }>;
     enabled: boolean;
     runOnThreads: boolean;
@@ -152,7 +152,7 @@ export async function loadAssistantRuleSnapshot({
           }),
           delayInMinutes: action.delayInMinutes,
           ...(shouldHoldForApproval(action) && {
-            requiresApproval: true as const,
+            requireApproval: true as const,
           }),
         })),
         enabled: rule.enabled,

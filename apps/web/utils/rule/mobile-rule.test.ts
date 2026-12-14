@@ -81,6 +81,31 @@ describe("toCreateRuleBodyFromAiRule", () => {
     });
   });
 
+  it("keeps Ask me first set by the AI and drops a delay that could never apply", () => {
+    const body = toCreateRuleBodyFromAiRule({
+      name: "Invoices",
+      condition: {
+        aiInstructions: "Vendor invoices",
+        conditionalOperator: null,
+        static: null,
+      },
+      actions: [
+        {
+          type: ActionType.FORWARD,
+          fields: { to: "accountant@example.com" },
+          delayInMinutes: 30,
+          requireApproval: true,
+        },
+      ],
+    });
+
+    expect(body.actions[0]).toMatchObject({
+      requireApproval: true,
+      delayInMinutes: null,
+    });
+    expect(createRuleBody.safeParse(body).success).toBe(true);
+  });
+
   it("produces a move folder rule that passes rule validation without a folder id", () => {
     const result = createRuleBody.safeParse(
       toCreateRuleBodyFromAiRule({

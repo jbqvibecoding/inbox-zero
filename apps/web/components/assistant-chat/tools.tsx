@@ -1329,7 +1329,11 @@ export function UpdatedRule({
           }),
       )
     : null;
-  const actions = output.updatedActions;
+  // The saved actions, since an edit that leaves approval out keeps the
+  // rule's current setting.
+  const actions = output.updatedActions
+    ? (output.currentRule?.actions ?? output.updatedActions)
+    : undefined;
   const nameChanged =
     output.originalName &&
     output.updatedName &&
@@ -2225,7 +2229,11 @@ type RuleActionFields = {
 function ActionBadgeList({
   actions,
 }: {
-  actions: Array<{ type: string; fields?: RuleActionFields | null }>;
+  actions: Array<{
+    type: string;
+    fields?: RuleActionFields | null;
+    requireApproval?: boolean | null;
+  }>;
 }) {
   return (
     <div className="flex flex-wrap gap-1.5">
@@ -2248,6 +2256,9 @@ function ActionBadgeList({
               },
               "",
               [],
+            )}
+            {action.requireApproval && (
+              <span className="ml-1 opacity-80">· Ask me first</span>
             )}
           </Badge>
         );
