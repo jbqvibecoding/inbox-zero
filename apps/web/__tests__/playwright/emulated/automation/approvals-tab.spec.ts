@@ -9,6 +9,7 @@ import {
   APPROVAL_WEBHOOK_URL,
   cleanupApprovals,
   expectVisibleAfterTransientFetch,
+  getApprovalRuleHistoryTriggers,
   getApprovalRuleRequiresApproval,
   getApprovalStates,
   markAutomationOnboardingViewed,
@@ -113,6 +114,11 @@ test("turns on Ask me first for a rule action", async ({ page }, testInfo) => {
       timeout: SERVER_ACTION_TIMEOUT_MS,
     })
     .toBe(true);
+  await expect
+    .poll(getApprovalRuleHistoryTriggers, {
+      timeout: SERVER_ACTION_TIMEOUT_MS,
+    })
+    .not.toHaveLength(0);
 });
 
 test("suggests Ask me first for a high-risk action", async ({
@@ -150,6 +156,11 @@ test("suggests Ask me first for a high-risk action", async ({
       timeout: SERVER_ACTION_TIMEOUT_MS,
     })
     .toBe(true);
+  await expect
+    .poll(getApprovalRuleHistoryTriggers, {
+      timeout: SERVER_ACTION_TIMEOUT_MS,
+    })
+    .not.toHaveLength(0);
 });
 
 test("offers to stop asking after a streak of approvals", async ({
@@ -172,5 +183,10 @@ test("offers to stop asking after a streak of approvals", async ({
       timeout: SERVER_ACTION_TIMEOUT_MS,
     })
     .toBe(false);
+  await expect
+    .poll(getApprovalRuleHistoryTriggers, {
+      timeout: SERVER_ACTION_TIMEOUT_MS,
+    })
+    .toContain("actions_updated");
   await expect(suggestion).toHaveCount(0);
 });

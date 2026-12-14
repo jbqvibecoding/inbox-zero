@@ -329,6 +329,19 @@ export async function getApprovalRuleRequiresApproval() {
   });
 }
 
+// Rule history is written after the response, so waiting for it also keeps
+// cleanup from deleting the rule under that write.
+export async function getApprovalRuleHistoryTriggers() {
+  return withClient(async (client) => {
+    const result = await client.query<{ triggerType: string }>(
+      `SELECT "triggerType" FROM "RuleHistory"
+       WHERE "ruleId" = $1 ORDER BY version`,
+      [APPROVAL_RULE_ID],
+    );
+    return result.rows.map((row) => row.triggerType);
+  });
+}
+
 export async function cleanupApprovals() {
   await withClient(deleteApprovals);
 }
