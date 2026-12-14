@@ -121,7 +121,21 @@ const CHANNEL_FEATURES: Array<{
     name: "Document filing alerts",
     description: "Notifications when documents are auto-filed.",
   },
+  {
+    purpose: MessagingRoutePurpose.APPROVALS,
+    name: "Approval requests",
+    description: "Approve or reject rule actions set to ask you first.",
+  },
 ];
+
+// Features configured on their own page; the rest open a settings dialog.
+const FEATURE_SETTINGS_PATHS: Partial<
+  Record<MessagingFeatureRoutePurpose, `/${string}`>
+> = {
+  [MessagingRoutePurpose.MEETING_BRIEFS]: "/briefs",
+  [MessagingRoutePurpose.DOCUMENT_FILINGS]: "/drive",
+  [MessagingRoutePurpose.APPROVALS]: "/automation?tab=approvals",
+};
 
 type ChannelFromResponse = GetMessagingChannelsResponse["channels"][number];
 
@@ -869,14 +883,9 @@ function FeatureRouteAction({
 }) {
   const [open, setOpen] = useState(false);
 
-  if (
-    purpose === MessagingRoutePurpose.MEETING_BRIEFS ||
-    purpose === MessagingRoutePurpose.DOCUMENT_FILINGS
-  ) {
-    const href =
-      purpose === MessagingRoutePurpose.MEETING_BRIEFS
-        ? prefixPath(emailAccountId, "/briefs")
-        : prefixPath(emailAccountId, "/drive");
+  const settingsPath = FEATURE_SETTINGS_PATHS[purpose];
+  if (settingsPath) {
+    const href = prefixPath(emailAccountId, settingsPath);
 
     return (
       <Tooltip content="Open settings">

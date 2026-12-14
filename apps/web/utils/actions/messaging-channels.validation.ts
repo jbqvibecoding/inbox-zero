@@ -11,6 +11,7 @@ export const updateSlackRouteBody = z.object({
     MessagingRoutePurpose.DOCUMENT_FILINGS,
     MessagingRoutePurpose.DIGESTS,
     MessagingRoutePurpose.FOLLOW_UPS,
+    MessagingRoutePurpose.APPROVALS,
   ]),
   targetId: z.string().min(1),
 });
@@ -22,6 +23,7 @@ export const updateMessagingFeatureRouteBody = z.object({
     MessagingRoutePurpose.DOCUMENT_FILINGS,
     MessagingRoutePurpose.DIGESTS,
     MessagingRoutePurpose.FOLLOW_UPS,
+    MessagingRoutePurpose.APPROVALS,
   ]),
   enabled: z.boolean(),
 });

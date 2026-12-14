@@ -30,13 +30,15 @@ export type MessagingChannelDestinations = {
   documentFilings: MessagingRouteSummary;
   digests: MessagingRouteSummary;
   followUps: MessagingRouteSummary;
+  approvals: MessagingRouteSummary;
 };
 
 export type MessagingFeatureRoutePurpose =
   | typeof MessagingRoutePurpose.MEETING_BRIEFS
   | typeof MessagingRoutePurpose.DOCUMENT_FILINGS
   | typeof MessagingRoutePurpose.DIGESTS
-  | typeof MessagingRoutePurpose.FOLLOW_UPS;
+  | typeof MessagingRoutePurpose.FOLLOW_UPS
+  | typeof MessagingRoutePurpose.APPROVALS;
 
 const FEATURE_ROUTE_DESTINATION_KEYS: Record<
   MessagingFeatureRoutePurpose,
@@ -46,6 +48,7 @@ const FEATURE_ROUTE_DESTINATION_KEYS: Record<
   [MessagingRoutePurpose.DOCUMENT_FILINGS]: "documentFilings",
   [MessagingRoutePurpose.DIGESTS]: "digests",
   [MessagingRoutePurpose.FOLLOW_UPS]: "followUps",
+  [MessagingRoutePurpose.APPROVALS]: "approvals",
 };
 
 type ConnectedMessagingChannelLike = {

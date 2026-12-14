@@ -106,6 +106,11 @@ describe("GET /api/user/messaging-channels", () => {
             targetType: "CHANNEL",
             targetId: "C456",
           },
+          {
+            purpose: "APPROVALS",
+            targetType: "DIRECT_MESSAGE",
+            targetId: "U123",
+          },
         ],
         actions: [],
       },
@@ -173,6 +178,12 @@ describe("GET /api/user/messaging-channels", () => {
             targetId: null,
             targetLabel: null,
             isDm: false,
+          },
+          approvals: {
+            enabled: true,
+            targetId: "U123",
+            targetLabel: "Direct message",
+            isDm: true,
           },
         },
       },
@@ -328,6 +339,12 @@ describe("GET /api/user/messaging-channels", () => {
             targetLabel: null,
             isDm: false,
           },
+          approvals: {
+            enabled: false,
+            targetId: null,
+            targetLabel: null,
+            isDm: false,
+          },
         },
       }),
       expect.objectContaining({
@@ -364,6 +381,12 @@ describe("GET /api/user/messaging-channels", () => {
             isDm: false,
           },
           followUps: {
+            enabled: false,
+            targetId: null,
+            targetLabel: null,
+            isDm: false,
+          },
+          approvals: {
             enabled: false,
             targetId: null,
             targetLabel: null,

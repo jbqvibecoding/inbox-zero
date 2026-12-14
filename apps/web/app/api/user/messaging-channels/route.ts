@@ -100,6 +100,11 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
               MessagingRoutePurpose.FOLLOW_UPS,
               slackTargetNamesByChannelId[channel.id],
             ),
+            approvals: getMessagingRouteSummary(
+              routes,
+              MessagingRoutePurpose.APPROVALS,
+              slackTargetNamesByChannelId[channel.id],
+            ),
           },
         };
       },

@@ -705,6 +705,7 @@ function createMessagingChannel({
       documentFilings: disabledDestination,
       digests: disabledDestination,
       followUps: disabledDestination,
+      approvals: disabledDestination,
     },
   };
 }
