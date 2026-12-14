@@ -113,10 +113,10 @@ function StopAskingSuggestions() {
       suggestion={suggestion}
       onStopped={() => mutate()}
       onHide={() =>
-        setHidden((current) => ({
-          ...current,
+        setHidden({
+          ...hidden,
           [getSuggestionKey(suggestion)]: getSuggestionSince(suggestion),
-        }))
+        })
       }
     />
   ));
