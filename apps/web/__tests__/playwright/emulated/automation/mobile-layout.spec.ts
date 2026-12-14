@@ -37,12 +37,11 @@ test("keeps Test row controls inside the phone viewport", async ({
   await page.goto(`/${emailAccountId}/automation?tab=test`);
   const row = page.getByRole("row").filter({ hasText: subject });
   await expect(row).toBeVisible();
-  await row.scrollIntoViewIfNeeded();
-  await capturePlaywrightCheckpoint(page, testInfo, "mobile-test");
   await expectNoHorizontalOverflow(row.locator("xpath=ancestor::table/.."));
-  await expectInViewport(
+  await expectInViewportAfterScrolling(row, [
     row.getByRole("button", { name: "Test", exact: true }),
-  );
+  ]);
+  await capturePlaywrightCheckpoint(page, testInfo, "mobile-test");
 });
 
 for (const ruleName of [
@@ -88,13 +87,12 @@ for (const ruleName of [
     await page.goto(`/${emailAccountId}/automation?tab=history`);
     const row = page.getByRole("row").filter({ hasText: subject });
     await expect(row).toBeVisible();
-    await row.scrollIntoViewIfNeeded();
-    await capturePlaywrightCheckpoint(page, testInfo, "mobile-history");
     await expectNoHorizontalOverflow(row.locator("xpath=ancestor::table/.."));
-    await expectInViewport(row.getByText(ruleName, { exact: true }));
-    await expectInViewport(
+    await expectInViewportAfterScrolling(row, [
+      row.getByText(ruleName, { exact: true }),
       row.getByRole("button", { name: "Fix", exact: true }),
-    );
+    ]);
+    await capturePlaywrightCheckpoint(page, testInfo, "mobile-history");
   });
 }
 
@@ -136,15 +134,12 @@ test("keeps the tab bar and Approvals decisions inside the phone viewport", asyn
   await page.goto(`/${emailAccountId}/automation?tab=approvals`);
   const row = page.getByRole("row").filter({ hasText: subject });
   await expect(row).toBeVisible();
-  await row.scrollIntoViewIfNeeded();
-  await capturePlaywrightCheckpoint(page, testInfo, "mobile-approvals");
   await expectNoHorizontalOverflow(row.locator("xpath=ancestor::table/.."));
-  await expectInViewport(
+  await expectInViewportAfterScrolling(row, [
     row.getByRole("button", { name: "Approve", exact: true }),
-  );
-  await expectInViewport(
     row.getByRole("button", { name: "Reject", exact: true }),
-  );
+  ]);
+  await capturePlaywrightCheckpoint(page, testInfo, "mobile-approvals");
 });
 
 test("aligns the signature editor and preview at phone width", async ({
@@ -350,6 +345,18 @@ async function expectNoHorizontalOverflow(locator: Locator) {
   expect(box!.x + box!.width).toBeLessThanOrEqual(
     locator.page().viewportSize()!.width,
   );
+}
+
+// Banners above the tabs, such as "All rules are disabled" for an account with
+// no rules, can render after the first scroll and push the row down.
+async function expectInViewportAfterScrolling(
+  row: Locator,
+  controls: Locator[],
+) {
+  await expect(async () => {
+    await row.scrollIntoViewIfNeeded();
+    for (const control of controls) await expectInViewport(control);
+  }).toPass({ timeout: 15_000 });
 }
 
 async function expectInViewport(locator: Locator) {
