@@ -162,6 +162,7 @@ export function ResultDisplayContent({ result }: { result: RunRulesResult }) {
                   bcc: action.bcc,
                   url: action.url,
                   approvalStatus: action.approvalStatus,
+                  executionStatus: action.executionStatus,
                 })) || []
               }
               provider={provider}

@@ -45,12 +45,13 @@ export const confirmAssistantCreateRule = actionClient
   .action(
     async ({
       ctx: { emailAccountId, provider, logger },
-      parsedInput: { chatId, chatMessageId, toolCallId },
+      parsedInput: { chatId, chatMessageId, toolCallId, askFirst },
     }) =>
       confirmAssistantCreateRuleForAccount({
         chatId,
         chatMessageId,
         toolCallId,
+        askFirst,
         waitForPersistence: true,
         emailAccountId,
         provider,

@@ -40,6 +40,7 @@ export type ActionItem = {
   integrationToolName?: ExecutedAction["integrationToolName"];
   integrationArgs?: ExecutedAction["integrationArgs"];
   approvalStatus?: ExecutedAction["approvalStatus"];
+  executionStatus?: ExecutedAction["executionStatus"];
 };
 
 export type ActionExecutionEmailAccount = Pick<

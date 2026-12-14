@@ -22,8 +22,10 @@ import { confirmAssistantCreateRuleForAccount } from "@/utils/actions/assistant-
 
 function buildPendingCreateRulePart({
   output,
+  extraActions = [],
 }: {
   output?: Record<string, unknown>;
+  extraActions?: unknown[];
 } = {}) {
   return {
     type: "tool-createRule",
@@ -49,6 +51,7 @@ function buildPendingCreateRulePart({
             bcc: null,
           },
         },
+        ...extraActions,
       ],
     },
     output: {
@@ -221,6 +224,45 @@ describe("confirmAssistantCreateRule", () => {
     ).data.parts;
     expect(updatedParts[0].output.confirmationState).toBe("confirmed");
     expect(updatedParts[0].output.ruleId).toBe("rule-created-1");
+  });
+
+  it("holds only the actions that can wait for approval when created with Ask me first", async () => {
+    prisma.chatMessage.findFirst.mockResolvedValue({
+      id: "cm-1",
+      chatId: "chat-1",
+      updatedAt: new Date("2026-02-23T00:00:00.000Z"),
+      parts: [
+        buildPendingCreateRulePart({
+          extraActions: [{ type: "LABEL", fields: { label: "Acme" } }],
+        }),
+      ],
+    } as never);
+    prisma.chatMessage.updateMany.mockResolvedValue({ count: 1 } as never);
+
+    const result = await confirmAssistantCreateRuleForAccount({
+      chatId: "chat-1",
+      chatMessageId: "cm-1",
+      toolCallId: "tool-cr-1",
+      askFirst: true,
+      emailAccountId: "ea_1",
+      provider: "google",
+      logger: createTestLogger(),
+    });
+
+    expect(createRuleMock.mock.calls[0][0].result.actions).toEqual([
+      expect.objectContaining({ type: "REPLY", requireApproval: true }),
+      expect.objectContaining({ type: "LABEL", requireApproval: null }),
+    ]);
+    expect(result.confirmationResult).toMatchObject({ askFirst: true });
+    const updatedParts = (
+      prisma.chatMessage.updateMany.mock.calls[1][0] as {
+        data: { parts: { output: Record<string, unknown> }[] };
+      }
+    ).data.parts;
+    expect(updatedParts[0].output.confirmationResult).toMatchObject({
+      ruleId: "rule-created-1",
+      askFirst: true,
+    });
   });
 
   it("returns an error when confirmation persistence fails", async () => {

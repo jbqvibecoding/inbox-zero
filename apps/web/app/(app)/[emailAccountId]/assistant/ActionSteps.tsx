@@ -2,6 +2,7 @@ import Link from "next/link";
 import { type ReactNode, useCallback, useMemo, useState } from "react";
 import { AutosizeTextarea } from "@/components/ui/textarea";
 import {
+  AlertTriangleIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   PaperclipIcon,
@@ -47,6 +48,8 @@ import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { Checkbox } from "@/components/ui/checkbox";
 import { canActionBeDelayed } from "@/utils/delayed-actions";
 import { canActionRequireApproval } from "@/utils/action-approval";
+import { getActionRiskLevel } from "@/utils/risk";
+import { ConditionType } from "@/utils/config";
 import { DelayInputControls } from "@/components/DelayInputControls";
 import { FolderSelector } from "@/components/FolderSelector";
 import { cn } from "@/utils";
@@ -265,6 +268,11 @@ function ActionCard({
   const actionCanRequireApproval = canActionRequireApproval(actionType);
   const requireApproval =
     actionCanRequireApproval && !!watch(`actions.${index}.requireApproval`);
+  const conditions = useWatch({ control, name: "conditions" });
+  const unaskedRiskMessage =
+    actionCanRequireApproval && !requireApproval && primaryAction
+      ? getHighRiskMessage(primaryAction, conditions)
+      : null;
   const connectedMessagingChannels =
     getConnectedRuleNotificationChannels(messagingChannels);
   const selectedMessagingChannelIds = getDraftReplyMessagingChannelIds({
@@ -803,7 +811,26 @@ function ActionCard({
       <span>
         Ask me first: when this rule matches, this action waits in Rules →
         Approvals until you approve it.
+        {availableMessagingProviders.length
+          ? " Turn on approval requests there to decide from a chat app too."
+          : null}
       </span>
+    </div>
+  ) : unaskedRiskMessage ? (
+    <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-sm">
+      <AlertTriangleIcon className="mt-0.5 size-4 shrink-0 text-amber-600" />
+      <div className="space-y-2">
+        <p className="text-muted-foreground">{unaskedRiskMessage}</p>
+        <Button
+          type="button"
+          size="xs-2"
+          variant="outline"
+          onClick={() => handleRequireApprovalChange(true)}
+        >
+          <ShieldCheckIcon className="mr-1.5 size-3.5" />
+          Turn on Ask me first
+        </Button>
+      </div>
     </div>
   ) : null;
 
@@ -1720,4 +1747,30 @@ function renderFieldRows(
   }
 
   return rows;
+}
+
+// Medium risk covers ordinary templates, so only high risk is worth a nudge.
+function getHighRiskMessage(
+  action: CreateRuleBody["actions"][number],
+  conditions: CreateRuleBody["conditions"] | undefined,
+): string | null {
+  const { level, message } = getActionRiskLevel(
+    {
+      type: action.type,
+      subject: action.subject?.value ?? null,
+      content: action.content?.value ?? null,
+      to: action.to?.value ?? null,
+      cc: action.cc?.value ?? null,
+      bcc: action.bcc?.value ?? null,
+      integrationName: action.integrationName ?? null,
+      integrationToolName: action.integrationToolName ?? null,
+      integrationArgs: action.integrationArgs ?? null,
+    },
+    {
+      instructions: conditions?.find(
+        (condition) => condition.type === ConditionType.AI,
+      )?.instructions,
+    },
+  );
+  return level === "high" || level === "very-high" ? message : null;
 }

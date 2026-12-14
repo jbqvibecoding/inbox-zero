@@ -1,8 +1,9 @@
 import { Badge, type Color } from "@/components/Badge";
 import { getActionColor } from "@/components/PlanBadge";
-import type {
+import {
   ActionApprovalStatus,
-  ActionType,
+  type ActionType,
+  ExecutedActionStatus,
 } from "@/generated/prisma/enums";
 import {
   getActionDisplay,
@@ -29,6 +30,7 @@ export function RuleActions({
     bcc?: string | null;
     url?: string | null;
     approvalStatus?: ActionApprovalStatus | null;
+    executionStatus?: ExecutedActionStatus | null;
   }[];
   provider: string;
   labels: Array<{ id: string; name: string }>;
@@ -46,6 +48,9 @@ export function RuleActions({
           { key: "content", value: action.content },
           { key: "url", value: action.url },
         ].filter((field) => field.value);
+        const approvalBadge = action.approvalStatus
+          ? getApprovalBadge(action.approvalStatus, action.executionStatus)
+          : null;
 
         return (
           <div key={action.id} className="flex flex-col gap-1">
@@ -57,10 +62,8 @@ export function RuleActions({
                 <Icon className="size-3 shrink-0 mr-1.5" />
                 {getActionDisplay(action, provider, labels)}
               </Badge>
-              {action.approvalStatus && (
-                <Badge color={APPROVAL_BADGES[action.approvalStatus].color}>
-                  {APPROVAL_BADGES[action.approvalStatus].label}
-                </Badge>
+              {approvalBadge && (
+                <Badge color={approvalBadge.color}>{approvalBadge.label}</Badge>
               )}
             </div>
             {showDetails && fields.length > 0 && (
@@ -92,3 +95,16 @@ const APPROVAL_BADGES: Record<
   REJECTED: { label: "Rejected", color: "red" },
   EXPIRED: { label: "Expired", color: "gray" },
 };
+
+function getApprovalBadge(
+  approvalStatus: ActionApprovalStatus,
+  executionStatus: ExecutedActionStatus | null | undefined,
+) {
+  if (
+    approvalStatus === ActionApprovalStatus.APPROVED &&
+    executionStatus === ExecutedActionStatus.FAILED
+  ) {
+    return { label: "Approved · failed", color: "red" as const };
+  }
+  return APPROVAL_BADGES[approvalStatus];
+}

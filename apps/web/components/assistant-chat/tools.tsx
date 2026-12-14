@@ -58,6 +58,7 @@ import { useDialogState } from "@/hooks/useDialogState";
 import { Switch } from "@/components/ui/switch";
 import { Badge, type Color } from "@/components/Badge";
 import { getActionDisplay, getActionIcon } from "@/utils/action-display";
+import { canActionRequireApproval } from "@/utils/action-approval";
 import { getActionColor } from "@/components/PlanBadge";
 import type { ActionType } from "@/generated/prisma/enums";
 import { formatShortDate } from "@/utils/date";
@@ -851,14 +852,23 @@ export function CreatedRuleToolCard({
   ruleId,
   preview,
   status,
+  askFirst = false,
 }: {
   args: CreateRuleTool["input"];
   ruleId?: string;
   preview?: boolean;
   status?: "created" | "pending";
+  askFirst?: boolean;
 }) {
   const conditionText = buildConditionText(args.condition);
   const isCreated = status ? status === "created" : Boolean(ruleId);
+  const actions = askFirst
+    ? args.actions.map((action) =>
+        canActionRequireApproval(action.type)
+          ? { ...action, requireApproval: true }
+          : action,
+      )
+    : args.actions;
 
   return (
     <RuleSummaryCard
@@ -882,7 +892,7 @@ export function CreatedRuleToolCard({
       </RuleSummaryRow>
 
       <RuleSummaryRow label="Then">
-        <ActionBadgeList actions={args.actions} />
+        <ActionBadgeList actions={actions} />
       </RuleSummaryRow>
     </RuleSummaryCard>
   );
@@ -903,26 +913,40 @@ export function PendingCreateRuleToolCard({
 }) {
   const { emailAccountId } = useAccount();
   const { chatId } = useChat();
-  const [isConfirming, setIsConfirming] = useState(false);
+  const [confirmingChoice, setConfirmingChoice] =
+    useState<CreateRuleConfirmChoice | null>(null);
   const [ruleIdOverride, setRuleIdOverride] = useState<string | null>(null);
+  const [askFirstOverride, setAskFirstOverride] = useState<boolean | null>(
+    null,
+  );
 
   const riskMessages =
     getOutputField<string[]>(output, "riskMessages")?.filter(Boolean) ?? [];
   const confirmationState =
     getOutputField<string>(output, "confirmationState") || "pending";
+  const confirmationResult = getOutputField<Record<string, unknown>>(
+    output,
+    "confirmationResult",
+  );
   const isProcessing = confirmationState === "processing";
   const ruleIdFromOutput = getOutputField<string>(output, "ruleId");
   const ruleId = ruleIdOverride || ruleIdFromOutput;
+  const askFirst = askFirstOverride ?? confirmationResult?.askFirst === true;
 
-  const handleConfirm = async () => {
-    setIsConfirming(true);
+  const handleConfirm = async (choice: CreateRuleConfirmChoice) => {
+    setConfirmingChoice(choice);
     try {
       if (!chatId) {
         toastError({ description: "Could not create this rule." });
         return;
       }
 
-      const input = { chatId, chatMessageId, toolCallId };
+      const input = {
+        chatId,
+        chatMessageId,
+        toolCallId,
+        askFirst: choice.askFirst,
+      };
       const result = await confirmAssistantCreateRule(emailAccountId, input);
 
       if (result?.serverError) {
@@ -937,19 +961,25 @@ export function PendingCreateRuleToolCard({
       }
 
       setRuleIdOverride(createdId);
-      toastSuccess({ description: "Rule created and enabled." });
+      setAskFirstOverride(choice.askFirst);
+      toastSuccess({
+        description: choice.askFirst
+          ? "Rule created. It will ask you before acting."
+          : "Rule created and enabled.",
+      });
     } catch {
       toastError({ description: "Could not create this rule." });
     } finally {
-      setIsConfirming(false);
+      setConfirmingChoice(null);
     }
   };
 
   return (
     <PendingCreateRuleCardContent
       args={args}
+      askFirst={askFirst}
+      confirmingChoice={confirmingChoice}
       disableConfirm={disableConfirm}
-      isConfirming={isConfirming}
       isProcessing={isProcessing}
       onConfirm={handleConfirm}
       riskMessages={riskMessages}
@@ -968,8 +998,8 @@ export function PendingCreateRulePreviewCard({
   return (
     <PendingCreateRuleCardContent
       args={args}
+      confirmingChoice={null}
       disableConfirm
-      isConfirming={false}
       isProcessing={false}
       onConfirm={() => {}}
       riskMessages={riskMessages}
@@ -1115,24 +1145,36 @@ export function PendingSaveMemoryToolCard({
 
 function PendingCreateRuleCardContent({
   args,
+  askFirst = false,
+  confirmingChoice,
   disableConfirm,
-  isConfirming,
   isProcessing,
   onConfirm,
   riskMessages,
   ruleId,
 }: {
   args: CreateRuleTool["input"];
+  askFirst?: boolean;
+  confirmingChoice: CreateRuleConfirmChoice | null;
   disableConfirm: boolean;
-  isConfirming: boolean;
   isProcessing: boolean;
-  onConfirm: () => void;
+  onConfirm: (choice: CreateRuleConfirmChoice) => void;
   riskMessages: string[];
   ruleId?: string;
 }) {
   if (ruleId) {
-    return <CreatedRuleToolCard args={args} ruleId={ruleId} />;
+    return (
+      <CreatedRuleToolCard args={args} ruleId={ruleId} askFirst={askFirst} />
+    );
   }
+
+  // Offer Ask me first when an action that could wait for approval wouldn't.
+  const canAskFirst = args.actions.some(
+    (action) =>
+      canActionRequireApproval(action.type) && !action.requireApproval,
+  );
+  const isConfirming = confirmingChoice !== null;
+  const disabled = isConfirming || isProcessing || disableConfirm;
 
   return (
     <div className="space-y-3">
@@ -1141,7 +1183,9 @@ function PendingCreateRuleCardContent({
         <AlertTitle>Review before enabling</AlertTitle>
         <AlertDescription className="space-y-2 text-sm">
           <p>
-            This rule can send email automatically. Review it before enabling.
+            {canAskFirst
+              ? "This rule can send email automatically. Review it before enabling."
+              : "This rule asks you before it sends email or shares email data. Review it before enabling."}
           </p>
           {riskMessages.length === 1 ? (
             <p className="text-muted-foreground">{riskMessages[0]}</p>
@@ -1157,28 +1201,58 @@ function PendingCreateRuleCardContent({
 
       <CreatedRuleToolCard args={args} preview />
 
-      <div className="flex justify-end">
-        <Button
-          onClick={onConfirm}
-          disabled={isConfirming || isProcessing || disableConfirm}
-          size="sm"
-          className="gap-2"
-        >
-          {isProcessing ? (
-            "Creating..."
-          ) : isConfirming ? (
-            <>
-              <Loader2 className="size-4 animate-spin" />
-              Creating...
-            </>
-          ) : (
-            "Create & enable rule"
-          )}
-        </Button>
-      </div>
+      {canAskFirst ? (
+        <div className="space-y-2">
+          <p className="text-right text-xs text-muted-foreground">
+            With Ask me first, its replies, sends, forwards, webhooks, and
+            integrations wait in Rules → Approvals until you approve them.
+          </p>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => onConfirm({ askFirst: false })}
+              disabled={disabled}
+              loading={confirmingChoice?.askFirst === false}
+            >
+              Create without asking
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => onConfirm({ askFirst: true })}
+              disabled={disabled}
+              loading={confirmingChoice?.askFirst === true}
+            >
+              {isProcessing ? "Creating..." : "Create with Ask me first"}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex justify-end">
+          <Button
+            onClick={() => onConfirm({ askFirst: false })}
+            disabled={disabled}
+            size="sm"
+            className="gap-2"
+          >
+            {isProcessing ? (
+              "Creating..."
+            ) : isConfirming ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Creating...
+              </>
+            ) : (
+              "Create & enable rule"
+            )}
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
+
+type CreateRuleConfirmChoice = { askFirst: boolean };
 
 export function UpdatedRuleConditions({
   args,

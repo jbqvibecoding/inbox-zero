@@ -135,6 +135,7 @@ export const pendingCreateRuleToolOutputSchema = z.object({
     .object({
       ruleId: z.string().trim().min(1),
       confirmedAt: z.string().min(1),
+      askFirst: z.boolean().optional(),
     })
     .optional(),
 });
@@ -142,7 +143,11 @@ export type PendingCreateRuleToolOutput = z.infer<
   typeof pendingCreateRuleToolOutputSchema
 >;
 
-export const confirmAssistantCreateRuleBody = confirmAssistantActionBaseBody;
+export const confirmAssistantCreateRuleBody =
+  confirmAssistantActionBaseBody.extend({
+    // Holds the rule's actions that can wait for approval until the user approves.
+    askFirst: z.boolean().optional(),
+  });
 export type ConfirmAssistantCreateRuleBody = z.infer<
   typeof confirmAssistantCreateRuleBody
 >;

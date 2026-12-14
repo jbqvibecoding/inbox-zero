@@ -28,6 +28,7 @@ import {
   type ChatCreateRuleToolInvocation,
 } from "@/utils/ai/assistant/tools/rules/shared";
 import { createRule } from "@/utils/rule/rule";
+import { canActionRequireApproval } from "@/utils/action-approval";
 
 const CONFIRMATION_IN_PROGRESS_ERROR =
   "Email action confirmation already in progress";
@@ -197,6 +198,7 @@ export async function confirmAssistantCreateRuleForAccount({
   chatId,
   chatMessageId,
   toolCallId,
+  askFirst = false,
   waitForPersistence,
   emailAccountId,
   provider,
@@ -205,6 +207,7 @@ export async function confirmAssistantCreateRuleForAccount({
   chatId: string;
   chatMessageId?: string;
   toolCallId: string;
+  askFirst?: boolean;
   waitForPersistence?: boolean;
   emailAccountId: string;
   provider: string;
@@ -232,13 +235,24 @@ export async function confirmAssistantCreateRuleForAccount({
     throw new SafeError("Invalid create-rule tool input");
   }
 
+  const ruleInput = buildCreateRuleSchemaFromChatToolInput(
+    toolInput as ChatCreateRuleToolInvocation,
+    provider,
+  );
+
   let rule: Awaited<ReturnType<typeof createRule>>;
   try {
     rule = await createRule({
-      result: buildCreateRuleSchemaFromChatToolInput(
-        toolInput as ChatCreateRuleToolInvocation,
-        provider,
-      ),
+      result: askFirst
+        ? {
+            ...ruleInput,
+            actions: ruleInput.actions.map((action) =>
+              canActionRequireApproval(action.type)
+                ? { ...action, requireApproval: true }
+                : action,
+            ),
+          }
+        : ruleInput,
       emailAccountId,
       provider,
       runOnThreads: true,
@@ -310,6 +324,7 @@ export async function confirmAssistantCreateRuleForAccount({
       riskMessages: reservation.output.riskMessages,
       ruleId: rule.id,
       confirmedAt,
+      askFirst,
       logger,
     });
   } catch (persistError) {
@@ -326,7 +341,11 @@ export async function confirmAssistantCreateRuleForAccount({
     success: true,
     confirmationState: "confirmed" as const,
     ruleId: rule.id,
-    confirmationResult: { ruleId: rule.id, confirmedAt },
+    confirmationResult: {
+      ruleId: rule.id,
+      confirmedAt,
+      ...(askFirst && { askFirst }),
+    },
   };
 }
 
@@ -1531,6 +1550,7 @@ async function persistConfirmedAssistantCreateRulePart({
   riskMessages,
   ruleId,
   confirmedAt,
+  askFirst = false,
   logger,
 }: {
   chatMessageId: string;
@@ -1539,6 +1559,7 @@ async function persistConfirmedAssistantCreateRulePart({
   riskMessages?: string[];
   ruleId: string;
   confirmedAt: string;
+  askFirst?: boolean;
   logger: Logger;
 }) {
   await persistConfirmedAssistantPart({
@@ -1560,6 +1581,7 @@ async function persistConfirmedAssistantCreateRulePart({
         riskMessages,
         ruleId,
         confirmedAt,
+        askFirst,
       }),
   });
 }
@@ -1727,12 +1749,14 @@ function buildConfirmedAssistantCreateRuleParts({
   riskMessages,
   ruleId,
   confirmedAt,
+  askFirst,
 }: {
   parts: unknown[];
   partIndex: number;
   riskMessages?: string[];
   ruleId: string;
   confirmedAt: string;
+  askFirst: boolean;
 }) {
   return updateAssistantEmailPartOutput({
     parts,
@@ -1744,7 +1768,11 @@ function buildConfirmedAssistantCreateRuleParts({
       confirmationState: "confirmed",
       riskMessages,
       ruleId,
-      confirmationResult: { ruleId, confirmedAt },
+      confirmationResult: {
+        ruleId,
+        confirmedAt,
+        ...(askFirst && { askFirst }),
+      },
     },
   });
 }

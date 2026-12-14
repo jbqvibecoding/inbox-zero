@@ -3,7 +3,12 @@
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ExecutedRuleStatus } from "@/generated/prisma/enums";
+import {
+  ActionApprovalStatus,
+  ActionType,
+  ExecutedActionStatus,
+  ExecutedRuleStatus,
+} from "@/generated/prisma/enums";
 
 const mockUseAccount = vi.fn();
 const mockUseRuleDialog = vi.fn();
@@ -194,6 +199,37 @@ describe("ResultDisplayContent", () => {
     expect(
       screen.getByRole("button", { name: "View exclusions" }),
     ).toBeTruthy();
+  });
+
+  it("shows an approved action that then failed as failed", () => {
+    render(
+      <ResultDisplayContent
+        result={{
+          createdAt: new Date("2025-01-01"),
+          status: ExecutedRuleStatus.APPLIED,
+          reason: "Invoice from a vendor.",
+          actionItems: [
+            {
+              id: "action-1",
+              type: ActionType.FORWARD,
+              to: "accountant@example.com",
+              approvalStatus: ActionApprovalStatus.APPROVED,
+              executionStatus: ExecutedActionStatus.FAILED,
+            },
+            {
+              id: "action-2",
+              type: ActionType.REPLY,
+              content: "Thanks, received.",
+              approvalStatus: ActionApprovalStatus.APPROVED,
+              executionStatus: ExecutedActionStatus.SUCCEEDED,
+            },
+          ],
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Approved · failed")).toBeTruthy();
+    expect(screen.getByText("Approved")).toBeTruthy();
   });
 });
 
