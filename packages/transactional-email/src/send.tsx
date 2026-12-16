@@ -54,6 +54,10 @@ import HostBookingRescheduledEmail, {
   type HostBookingRescheduledEmailProps,
 } from "../emails/host-booking-rescheduled";
 import InvoiceEmail, { type InvoiceEmailProps } from "../emails/invoice";
+import RoutineEmail, {
+  generateRoutineSubject,
+  type RoutineEmailProps,
+} from "../emails/routine";
 
 const RESEND_NOT_CONFIGURED_MESSAGE =
   "Resend is not configured. You need to add a RESEND_API_KEY in your .env file for emails to work.";
@@ -579,6 +583,32 @@ export const sendInvoiceEmail = async ({
       : undefined,
     idempotencyKey,
     tags: [{ name: "category", value: "invoice" }],
+  });
+
+// Routines are messages the user scheduled for themselves, so the summary
+// email unsubscribe header would turn off the wrong thing. The email links to
+// the routine settings instead.
+export const sendRoutineEmail = async ({
+  from,
+  to,
+  test,
+  emailProps,
+  idempotencyKey,
+}: {
+  from: string;
+  to: string;
+  test?: boolean;
+  emailProps: RoutineEmailProps;
+  idempotencyKey: string;
+}) =>
+  sendTransactionalEmail({
+    from,
+    to,
+    subject: generateRoutineSubject(emailProps),
+    react: <RoutineEmail {...emailProps} />,
+    test,
+    idempotencyKey,
+    tags: [{ name: "category", value: "routine" }],
   });
 
 function toEmailSendResult(result: TransactionalEmailProviderResult | null) {
