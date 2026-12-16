@@ -101,6 +101,7 @@ export async function createAutomationJob({
   const nextRunAt = getNextAutomationJobRunAt({
     cronExpression,
     fromDate: new Date(),
+    timezone: "UTC",
   });
 
   return prisma.automationJob.create({

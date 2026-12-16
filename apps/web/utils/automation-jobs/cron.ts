@@ -1,7 +1,10 @@
+import { TZDate } from "@date-fns/tz";
 import { addMinutes } from "date-fns";
+import { getAccountTimezone } from "@/utils/timezone";
 
 const CRON_PART_COUNT = 5;
 const MAX_SEARCH_MINUTES = 60 * 24 * 366;
+const ONE_HOUR_MS = 60 * 60_000;
 
 type ParsedAutomationCron = {
   minutes: Set<number> | null;
@@ -13,26 +16,47 @@ export function validateAutomationCronExpression(cronExpression: string) {
   parseAutomationCronExpression(cronExpression);
 }
 
+export function getRoutineTimezone(
+  routine: { timezone: string | null },
+  emailAccount: { timezone: string | null },
+) {
+  return getAccountTimezone(routine.timezone ?? emailAccount.timezone);
+}
+
+// Matches the wall clock in `timezone`. A time skipped by a DST change doesn't
+// run that day, and a time repeated by one runs only the first time.
 export function getNextAutomationJobRunAt({
   cronExpression,
   fromDate,
+  timezone,
 }: {
   cronExpression: string;
   fromDate: Date;
+  timezone: string;
 }): Date {
   const parsed = parseAutomationCronExpression(cronExpression);
+  const deadline = fromDate.getTime() + MAX_SEARCH_MINUTES * 60_000;
 
-  const candidate = new Date(fromDate);
+  let candidate = new Date(fromDate);
   candidate.setUTCSeconds(0, 0);
-  candidate.setUTCMinutes(candidate.getUTCMinutes() + 1);
+  candidate = addMinutes(candidate, 1);
 
-  for (let i = 0; i < MAX_SEARCH_MINUTES; i++) {
-    if (matchesCronAtUtc(parsed, candidate)) {
+  while (candidate.getTime() <= deadline) {
+    const local = new TZDate(candidate.getTime(), timezone);
+
+    if (!matchesDayAndHour(parsed, local)) {
+      candidate = addMinutes(candidate, 60 - local.getMinutes());
+      continue;
+    }
+
+    if (
+      (!parsed.minutes || parsed.minutes.has(local.getMinutes())) &&
+      !isRepeatedWallClockTime(candidate, local, timezone)
+    ) {
       return candidate;
     }
 
-    const nextMinute = addMinutes(candidate, 1);
-    candidate.setTime(nextMinute.getTime());
+    candidate = addMinutes(candidate, 1);
   }
 
   throw new Error(
@@ -40,7 +64,7 @@ export function getNextAutomationJobRunAt({
   );
 }
 
-function parseAutomationCronExpression(
+export function parseAutomationCronExpression(
   cronExpression: string,
 ): ParsedAutomationCron {
   const parts = cronExpression.trim().split(/\s+/);
@@ -84,16 +108,24 @@ function parseAutomationCronExpression(
   };
 }
 
-function matchesCronAtUtc(parsed: ParsedAutomationCron, date: Date) {
-  const minute = date.getUTCMinutes();
-  const hour = date.getUTCHours();
-  const weekday = date.getUTCDay();
+function matchesDayAndHour(parsed: ParsedAutomationCron, local: TZDate) {
+  const hourMatches = !parsed.hours || parsed.hours.has(local.getHours());
+  const weekdayMatches =
+    !parsed.weekdays || parsed.weekdays.has(local.getDay());
 
-  const minuteMatches = !parsed.minutes || parsed.minutes.has(minute);
-  const hourMatches = !parsed.hours || parsed.hours.has(hour);
-  const weekdayMatches = !parsed.weekdays || parsed.weekdays.has(weekday);
+  return hourMatches && weekdayMatches;
+}
 
-  return minuteMatches && hourMatches && weekdayMatches;
+function isRepeatedWallClockTime(
+  candidate: Date,
+  local: TZDate,
+  timezone: string,
+) {
+  const hourEarlier = new TZDate(candidate.getTime() - ONE_HOUR_MS, timezone);
+  return (
+    hourEarlier.getHours() === local.getHours() &&
+    hourEarlier.getMinutes() === local.getMinutes()
+  );
 }
 
 function parseCronField({

@@ -200,6 +200,7 @@ async function claimDueJobRun({
       const nextRunAt = getNextAutomationJobRunAt({
         cronExpression,
         fromDate: baselineFromDate,
+        timezone: "UTC",
       });
 
       const claim = await tx.automationJob.updateMany({
@@ -246,6 +247,7 @@ async function deferAutomationJobUntilNextRun({
   const nextRunAt = getNextAutomationJobRunAt({
     cronExpression,
     fromDate: baselineFromDate,
+    timezone: "UTC",
   });
 
   const update = await prisma.automationJob.updateMany({

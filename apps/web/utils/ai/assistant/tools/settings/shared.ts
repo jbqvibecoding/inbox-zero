@@ -1060,6 +1060,7 @@ async function applyScheduledCheckInsConfig({
     getNextAutomationJobRunAt({
       cronExpression,
       fromDate: new Date(),
+      timezone: "UTC",
     });
 
   await prisma.automationJob.update({

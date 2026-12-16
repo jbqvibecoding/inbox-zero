@@ -88,6 +88,7 @@ export const toggleAutomationJobAction = actionClient
             nextRunAt: getNextAutomationJobRunAt({
               cronExpression: existingJob.cronExpression,
               fromDate: new Date(),
+              timezone: "UTC",
             }),
           },
         });
@@ -146,6 +147,7 @@ export const saveAutomationJobAction = actionClient
       const nextRunAt = getNextAutomationJobRunAt({
         cronExpression,
         fromDate: new Date(),
+        timezone: "UTC",
       });
 
       const normalizedPrompt = prompt?.trim() || null;
