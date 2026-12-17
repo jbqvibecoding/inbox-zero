@@ -1,4 +1,4 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { test } from "../playwright-test";
 import { getEmailAccountId } from "../account-test-helpers";
 import { capturePlaywrightCheckpoint } from "../playwright-evidence";
@@ -293,21 +293,7 @@ test("keeps integration requests accessible on phones", async ({
   page,
 }, testInfo) => {
   const emailAccountId = await getEmailAccountId(page);
-  await page.route("**/api/user/me", async (route) => {
-    const response = await route.fetch();
-    const user = await response.json();
-    await route.fulfill({
-      response,
-      json: {
-        ...user,
-        premium: {
-          ...user.premium,
-          tier: "PLUS_MONTHLY",
-          stripeSubscriptionStatus: "active",
-        },
-      },
-    });
-  });
+  await routeActivePremium(page);
   await markAutomationOnboardingViewed(page);
   await page.goto(`/${emailAccountId}/integrations`);
   const request = page.getByRole("button", {
@@ -323,6 +309,51 @@ test("keeps integration requests accessible on phones", async ({
     .getByRole("dialog")
     .getByRole("button", { name: "Close", exact: true })
     .click();
+});
+
+test("keeps Routines rows readable on phones", async ({ page }, testInfo) => {
+  const emailAccountId = await getEmailAccountId(page);
+  const routineName =
+    "Weekly follow-up review for customer escalations and renewals";
+  await routeActivePremium(page);
+  await page.route("**/api/user/routines", (route) =>
+    route.fulfill({
+      json: {
+        timezone: "UTC",
+        maxRoutines: 10,
+        routines: [
+          {
+            id: "mobile-routine",
+            name: routineName,
+            enabled: true,
+            prompt: "Threads where I've waited more than a few days.",
+            cronExpression: "0 15 * * 5",
+            timezone: "UTC",
+            sendEmail: true,
+            sendToChat: true,
+            nextRunAt: "2026-12-18T15:00:00.000Z",
+            schedule: { days: ["fri"], time: "15:00" },
+            scheduleDescription: "Fridays at 3:00 PM UTC",
+            lastRun: {
+              status: "SKIPPED",
+              at: "2026-12-11T15:00:00.000Z",
+              skipReason: "No connected chat app has Routines turned on",
+            },
+          },
+        ],
+      },
+    }),
+  );
+  await markAutomationOnboardingViewed(page);
+  await page.goto(`/${emailAccountId}/automation?tab=routines`);
+  const row = page.locator('[data-slot="item"]', { hasText: routineName });
+  await expect(row).toBeVisible();
+  await expectNoHorizontalOverflow(row);
+  await expectInViewportAfterScrolling(row, [
+    row.getByRole("switch", { name: `${routineName} on` }),
+    row.getByRole("button", { name: `${routineName} options` }),
+  ]);
+  await capturePlaywrightCheckpoint(page, testInfo, "mobile-routines");
 });
 
 async function expectNoHorizontalOverflow(locator: Locator) {
@@ -370,4 +401,22 @@ async function expectInViewport(locator: Locator) {
   expect(box!.y + box!.height).toBeLessThanOrEqual(
     locator.page().viewportSize()!.height,
   );
+}
+
+async function routeActivePremium(page: Page) {
+  await page.route("**/api/user/me", async (route) => {
+    const response = await route.fetch();
+    const user = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...user,
+        premium: {
+          ...user.premium,
+          tier: "PLUS_MONTHLY",
+          stripeSubscriptionStatus: "active",
+        },
+      },
+    });
+  });
 }

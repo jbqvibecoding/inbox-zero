@@ -13,6 +13,8 @@ const APPROVAL_EXECUTED_RULE_ID = "playwright-automation-approval-execution";
 const APPROVAL_FORWARD_ACTION_ID = `${APPROVAL_EXECUTED_RULE_ID}-forward`;
 const APPROVAL_WEBHOOK_ACTION_ID = `${APPROVAL_EXECUTED_RULE_ID}-webhook`;
 export const APPROVAL_STREAK_LENGTH = 5;
+const LEGACY_CHECK_IN_ID = "playwright-legacy-check-in";
+export const LEGACY_CHECK_IN_NAME = "Scheduled check-ins";
 export const KNOWLEDGE_TITLE = "Playwright product context";
 export const UPDATED_KNOWLEDGE_TITLE = "Playwright customer context";
 
@@ -344,6 +346,143 @@ export async function getApprovalRuleHistoryTriggers() {
 
 export async function cleanupApprovals() {
   await withClient(deleteApprovals);
+}
+
+export type RoutinesFixture = {
+  emailAccountId: string;
+  premiumId: string;
+  previousPremiumId: string | null;
+  previousTimezone: string | null;
+};
+
+export async function prepareRoutinesFixture(
+  emailAccountId: string,
+): Promise<RoutinesFixture> {
+  const premiumId = `playwright_routines_premium_${process.env.PLAYWRIGHT_RUN_ID ?? "local"}`;
+
+  return withClient(async (client) => {
+    const accountResult = await client.query<{
+      premiumId: string | null;
+      timezone: string | null;
+    }>(
+      `SELECT u."premiumId", ea.timezone
+       FROM "EmailAccount" ea
+       JOIN "User" u ON u.id = ea."userId"
+       WHERE ea.id = $1`,
+      [emailAccountId],
+    );
+    const account = accountResult.rows[0];
+    if (!account) throw new Error("The Playwright email account was not found");
+
+    await client.query(
+      `DELETE FROM "AutomationJob" WHERE "emailAccountId" = $1`,
+      [emailAccountId],
+    );
+    await client.query(
+      `INSERT INTO "Premium"
+         (id, "createdAt", "updatedAt", "pendingInvites", "adminGrantTier",
+          "adminGrantExpiresAt")
+       VALUES ($1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ARRAY[]::text[],
+               'PLUS_MONTHLY', CURRENT_TIMESTAMP + INTERVAL '1 day')
+       ON CONFLICT (id) DO UPDATE
+       SET "adminGrantTier" = EXCLUDED."adminGrantTier",
+           "adminGrantExpiresAt" = EXCLUDED."adminGrantExpiresAt",
+           "updatedAt" = CURRENT_TIMESTAMP`,
+      [premiumId],
+    );
+    await client.query(
+      `UPDATE "User"
+       SET "premiumId" = $2, "updatedAt" = CURRENT_TIMESTAMP
+       WHERE id = (SELECT "userId" FROM "EmailAccount" WHERE id = $1)`,
+      [emailAccountId, premiumId],
+    );
+    // The Routines tab fills a missing timezone in from the browser.
+    await client.query(
+      `UPDATE "EmailAccount" SET timezone = NULL, "updatedAt" = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [emailAccountId],
+    );
+
+    return {
+      emailAccountId,
+      premiumId,
+      previousPremiumId:
+        account.premiumId === premiumId ? null : account.premiumId,
+      previousTimezone: account.timezone,
+    };
+  });
+}
+
+export async function seedLegacyCheckIn(emailAccountId: string) {
+  await withClient((client) =>
+    client.query(
+      `INSERT INTO "AutomationJob"
+         (id, name, enabled, prompt, "cronExpression", timezone, "nextRunAt",
+          "sendEmail", "sendToChat", "emailAccountId", "createdAt",
+          "updatedAt")
+       VALUES ($1, $2, true, NULL, '0 9,14 * * 1-5', 'UTC',
+               CURRENT_TIMESTAMP + INTERVAL '1 day', false, true, $3,
+               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [LEGACY_CHECK_IN_ID, LEGACY_CHECK_IN_NAME, emailAccountId],
+    ),
+  );
+}
+
+export async function getRoutineStates(emailAccountId: string) {
+  return withClient(async (client) => {
+    const result = await client.query<{
+      cronExpression: string;
+      enabled: boolean;
+      hasNextRun: boolean;
+      name: string;
+      prompt: string | null;
+      sendEmail: boolean;
+      sendToChat: boolean;
+      timezone: string | null;
+    }>(
+      `SELECT name, enabled, prompt, "cronExpression", timezone, "sendEmail",
+              "sendToChat", "nextRunAt" > CURRENT_TIMESTAMP AS "hasNextRun"
+       FROM "AutomationJob"
+       WHERE "emailAccountId" = $1
+       ORDER BY "createdAt"`,
+      [emailAccountId],
+    );
+    return result.rows;
+  });
+}
+
+export async function getAccountTimezone(emailAccountId: string) {
+  return withClient(async (client) => {
+    const result = await client.query<{ timezone: string | null }>(
+      `SELECT timezone FROM "EmailAccount" WHERE id = $1`,
+      [emailAccountId],
+    );
+    return result.rows[0]?.timezone ?? null;
+  });
+}
+
+export async function cleanupRoutinesFixture(fixture: RoutinesFixture) {
+  await withClient(async (client) => {
+    await client.query(
+      `DELETE FROM "AutomationJob" WHERE "emailAccountId" = $1`,
+      [fixture.emailAccountId],
+    );
+    await client.query(
+      `UPDATE "EmailAccount" SET timezone = $2, "updatedAt" = CURRENT_TIMESTAMP
+       WHERE id = $1`,
+      [fixture.emailAccountId, fixture.previousTimezone],
+    );
+    await client.query(
+      `UPDATE "User"
+       SET "premiumId" = $2, "updatedAt" = CURRENT_TIMESTAMP
+       WHERE "premiumId" = $3
+         AND id = (SELECT "userId" FROM "EmailAccount" WHERE id = $1)`,
+      [fixture.emailAccountId, fixture.previousPremiumId, fixture.premiumId],
+    );
+    await client.query(`DELETE FROM "Premium" WHERE id = $1`, [
+      fixture.premiumId,
+    ]);
+  });
 }
 
 export async function seedAutomationSettings(emailAccountId: string) {
