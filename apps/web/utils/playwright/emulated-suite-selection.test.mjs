@@ -282,6 +282,7 @@ describe("emulated Playwright suite selection", () => {
 
     expect(selection.runFullSuite).toBe(false);
     expect(selection.targetFiles).toEqual([
+      "__tests__/playwright/emulated/automation",
       "__tests__/playwright/emulated/calendars",
       "__tests__/playwright/emulated/meetings",
     ]);
