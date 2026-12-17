@@ -28,6 +28,7 @@
               "essentials/email-ai-personal-assistant",
               "essentials/assistant-settings",
               "essentials/email-digest",
+              "essentials/routines",
               "essentials/delayed-actions",
               "essentials/call-webhook"
             ]
