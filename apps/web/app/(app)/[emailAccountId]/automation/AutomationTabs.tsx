@@ -5,6 +5,7 @@ import { useQueryState } from "nuqs";
 import { TabSelect } from "@/components/TabSelect";
 import { History } from "@/app/(app)/[emailAccountId]/assistant/History";
 import { Approvals } from "@/app/(app)/[emailAccountId]/assistant/Approvals";
+import { Routines } from "@/app/(app)/[emailAccountId]/assistant/Routines";
 import { Process } from "@/app/(app)/[emailAccountId]/assistant/Process";
 import { SettingsTab } from "@/app/(app)/[emailAccountId]/assistant/settings/SettingsTab";
 import { RulesTab } from "@/app/(app)/[emailAccountId]/assistant/RulesTabNew";
@@ -16,6 +17,7 @@ const automationTabs = [
   "test",
   "history",
   "approvals",
+  "routines",
   "settings",
 ] as const;
 type AutomationTab = (typeof automationTabs)[number];
@@ -38,6 +40,10 @@ const tabOptions = [
   {
     id: "approvals",
     label: "Approvals",
+  },
+  {
+    id: "routines",
+    label: "Routines",
   },
   {
     id: "settings",
@@ -82,6 +88,7 @@ export function AutomationTabs() {
         {selectedTab === "test" && <Process />}
         {selectedTab === "history" && <History />}
         {selectedTab === "approvals" && <Approvals />}
+        {selectedTab === "routines" && <Routines />}
       </div>
     </>
   );

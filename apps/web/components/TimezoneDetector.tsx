@@ -28,7 +28,11 @@ import { useProductAnalytics } from "@/hooks/useProductAnalytics";
 import { useOrgAccess } from "@/hooks/useOrgAccess";
 import { isValidTimeZone } from "@inboxzero/scheduling";
 
-export function TimezoneDetector() {
+export function TimezoneDetector({
+  onTimezoneChange,
+}: {
+  onTimezoneChange?: () => void;
+}) {
   const { emailAccountId } = useAccount();
   const { data, mutate } = useCalendars();
   const { isAccountOwner } = useOrgAccess();
@@ -46,6 +50,7 @@ export function TimezoneDetector() {
       onSuccess: () => {
         toastSuccess({ description: "Timezone updated!" });
         closeDialog();
+        onTimezoneChange?.();
       },
       onSettled: () => {
         mutate();
@@ -61,6 +66,7 @@ export function TimezoneDetector() {
           analytics.captureAction("timezone_auto_set", {
             detected_timezone: input.timezone,
           });
+          onTimezoneChange?.();
         }
         mutate();
       },
