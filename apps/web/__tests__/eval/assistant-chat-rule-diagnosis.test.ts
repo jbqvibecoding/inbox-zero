@@ -61,7 +61,6 @@ const accountSnapshot = {
   followUpNeedsReplyDays: 2,
   followUpAutoDraftEnabled: false,
   digestSchedule: null,
-  automationJob: null,
   messagingChannels: [],
   knowledge: [],
   filingFolders: [],
@@ -151,7 +150,7 @@ describe.runIf(shouldRunEval)("Eval: assistant chat rule diagnosis", () => {
 
     prisma.emailAccount.findUnique.mockResolvedValue(accountSnapshot);
     prisma.emailAccount.update.mockResolvedValue({});
-    prisma.automationJob.findUnique.mockResolvedValue(null);
+    prisma.automationJob.findMany.mockResolvedValue([]);
     prisma.chatMemory.findMany.mockResolvedValue([]);
     prisma.chatMemory.findFirst.mockResolvedValue(null);
     prisma.chatMemory.create.mockResolvedValue({});

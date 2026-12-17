@@ -1,19 +1,19 @@
 import { z } from "zod";
+import { AutomationJobRunStatus } from "@/generated/prisma/enums";
+import { aiRunRoutine } from "@/utils/ai/automation-jobs/run-routine";
+import { gatherRoutineContext } from "@/utils/automation-jobs/context";
 import {
-  AutomationJobRunStatus,
-  MessagingRoutePurpose,
-} from "@/generated/prisma/enums";
+  deliverRoutine,
+  getRoutineDestinations,
+} from "@/utils/automation-jobs/deliver";
 import { AutomationJobConfigurationError } from "@/utils/automation-jobs/slack";
 import { isStaleAutomationJobRun } from "@/utils/automation-jobs/stale";
 import { createEmailProvider } from "@/utils/email/provider";
 import { SafeError } from "@/utils/error";
-import { getAutomationJobMessage } from "@/utils/automation-jobs/message";
 import type { Logger } from "@/utils/logger";
 import { isActivePremium } from "@/utils/premium";
 import prisma from "@/utils/prisma";
 import { getUserPremium } from "@/utils/user/get";
-import { sendAutomationMessage } from "@/utils/automation-jobs/messaging";
-import { getMessagingRoute } from "@/utils/messaging/routes";
 
 export const executeAutomationJobBody = z.object({
   automationJobRunId: z.string().min(1, "Automation job run ID is required"),
@@ -31,36 +31,22 @@ export async function executeAutomationJobRun({
     include: {
       automationJob: {
         include: {
-          messagingChannel: {
-            include: {
-              routes: {
-                select: {
-                  purpose: true,
-                  targetType: true,
-                  targetId: true,
-                },
+          emailAccount: {
+            select: {
+              id: true,
+              userId: true,
+              email: true,
+              name: true,
+              about: true,
+              multiRuleSelectionEnabled: true,
+              sensitiveDataPolicy: true,
+              timezone: true,
+              calendarBookingLink: true,
+              followUpAwaitingReplyDays: true,
+              user: {
+                select: { aiProvider: true, aiModel: true, aiApiKey: true },
               },
-              emailAccount: {
-                select: {
-                  id: true,
-                  userId: true,
-                  email: true,
-                  name: true,
-                  about: true,
-                  account: {
-                    select: {
-                      provider: true,
-                    },
-                  },
-                  user: {
-                    select: {
-                      aiProvider: true,
-                      aiModel: true,
-                      aiApiKey: true,
-                    },
-                  },
-                },
-              },
+              account: { select: { provider: true } },
             },
           },
         },
@@ -101,7 +87,7 @@ export async function executeAutomationJobRun({
       data: {
         status: AutomationJobRunStatus.SKIPPED,
         processedAt: new Date(),
-        error: "Skipped stale automation job run",
+        error: "It started more than an hour late",
       },
     });
 
@@ -133,26 +119,25 @@ export async function executeAutomationJobRun({
   }
 
   try {
-    if (!run.automationJob.enabled) {
-      runLogger.info("Skipping automation job run because job is disabled");
+    const { automationJob } = run;
+    const { emailAccount } = automationJob;
+
+    if (!automationJob.enabled) {
+      runLogger.info("Skipping routine run because the routine is off");
       await markAutomationJobRunSkipped({
         automationJobRunId,
-        error: "Automation job is disabled",
+        error: "Routine is turned off",
       });
 
-      return new Response("Automation job disabled", { status: 200 });
+      return new Response("Routine is turned off", { status: 200 });
     }
 
-    const premium = await getUserPremium({
-      userId: run.automationJob.messagingChannel.emailAccount.userId,
-    });
+    const premium = await getUserPremium({ userId: emailAccount.userId });
     if (!isActivePremium(premium)) {
-      runLogger.info(
-        "Skipping automation job run because owner is not premium",
-      );
+      runLogger.info("Skipping routine run because owner is not premium");
       await markAutomationJobRunSkipped({
         automationJobRunId,
-        error: "Owner no longer has active premium",
+        error: "Premium is required for routines",
       });
 
       return new Response("Owner no longer has active premium", {
@@ -160,30 +145,19 @@ export async function executeAutomationJobRun({
       });
     }
 
-    if (!run.automationJob.messagingChannel.isConnected) {
-      runLogger.info(
-        "Skipping automation job run because messaging channel is disconnected",
-      );
-      await markAutomationJobRunSkipped({
-        automationJobRunId,
-        error: "Messaging channel is disconnected",
-      });
-
-      return new Response("Messaging channel disconnected", { status: 200 });
-    }
-
-    const route = getMessagingRoute(
-      run.automationJob.messagingChannel.routes,
-      MessagingRoutePurpose.SCHEDULED_CHECK_INS,
-    );
-    if (!route) {
+    const destinations = await getRoutineDestinations({
+      routine: automationJob,
+      emailAccountId: emailAccount.id,
+    });
+    if (!destinations.email && destinations.chats.length === 0) {
       throw new AutomationJobConfigurationError(
-        "Scheduled check-in destination is not configured",
+        automationJob.sendToChat
+          ? "No connected chat app has Routines turned on"
+          : "No delivery selected",
       );
     }
 
-    const provider =
-      run.automationJob.messagingChannel.emailAccount.account.provider;
+    const provider = emailAccount.account.provider;
     if (!provider) {
       throw new AutomationJobConfigurationError(
         "Email provider is not connected",
@@ -191,7 +165,7 @@ export async function executeAutomationJobRun({
     }
 
     const emailProvider = await createEmailProvider({
-      emailAccountId: run.automationJob.emailAccountId,
+      emailAccountId: emailAccount.id,
       provider,
       logger: runLogger,
     }).catch((error) => {
@@ -203,17 +177,32 @@ export async function executeAutomationJobRun({
       throw error;
     });
 
-    const outboundMessage = await getAutomationJobMessage({
-      prompt: run.automationJob.prompt,
+    const now = new Date();
+    const context = await gatherRoutineContext({
+      emailAccount,
       emailProvider,
-      emailAccount: run.automationJob.messagingChannel.emailAccount,
+      now,
       logger: runLogger,
     });
-
-    const messagingResult = await sendAutomationMessage({
-      channel: run.automationJob.messagingChannel,
-      route,
-      text: outboundMessage,
+    const result = await aiRunRoutine({
+      routine: automationJob,
+      context,
+      emailAccount,
+      now,
+      logger: runLogger,
+    });
+    const outboundMessage = await deliverRoutine({
+      destinations,
+      runId: run.id,
+      routineName: automationJob.name,
+      result,
+      emailAccount: {
+        id: emailAccount.id,
+        email: emailAccount.email,
+        provider,
+        timezone: emailAccount.timezone,
+      },
+      now,
       logger: runLogger,
     });
 
@@ -223,12 +212,11 @@ export async function executeAutomationJobRun({
         status: AutomationJobRunStatus.SENT,
         processedAt: new Date(),
         outboundMessage,
-        providerMessageId: messagingResult.messageId,
         error: null,
       },
     });
 
-    return new Response("Automation job executed", { status: 200 });
+    return new Response("Routine sent", { status: 200 });
   } catch (error) {
     const errorMessage =
       error instanceof Error

@@ -8,62 +8,72 @@ import {
   MessagingProvider,
   MessagingRoutePurpose,
 } from "@/generated/prisma/enums";
-import { describeCronSchedule } from "@/utils/automation-jobs/describe";
-import { DEFAULT_AUTOMATION_JOB_CRON } from "@/utils/automation-jobs/defaults";
 import { SUPPORTED_AUTOMATION_MESSAGING_PROVIDERS } from "@/utils/automation-jobs/messaging-channel";
+import { getMessagingRouteWhere } from "@/utils/messaging/routes";
+import { getRoutineTimezone } from "@/utils/automation-jobs/cron";
 import {
-  formatRouteTargetLabel,
-  getMessagingRoute,
-} from "@/utils/messaging/routes";
+  canUseRoutines,
+  createRoutine,
+  MAX_ROUTINES,
+  updateRoutine,
+} from "@/utils/automation-jobs/routines";
 import {
-  getNextAutomationJobRunAt,
-  validateAutomationCronExpression,
-} from "@/utils/automation-jobs/cron";
-import {
-  canEnableAutomationJobs,
-  createAutomationJob,
-} from "@/utils/actions/automation-jobs.helpers";
-import { ensureScheduledCheckInsRouteForChannel } from "@/utils/automation-jobs/destination";
+  describeRoutineSchedule,
+  parseRoutineCron,
+  ROUTINE_DAYS,
+  ROUTINE_TIME_PATTERN,
+} from "@/utils/automation-jobs/schedule";
+import { SafeError } from "@/utils/error";
+import { getAccountTimezone } from "@/utils/timezone";
 import { getDigestDeliveryState } from "@/utils/digest/delivery-state";
 import {
   DIGEST_DISPATCH_INTERVAL_MINUTES,
   getEstimatedDigestDeliveryAt,
 } from "@/utils/digest/schedule";
 
-const scheduledCheckInsConfigSchema = z
+const routineFieldSchemas = {
+  name: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .describe("Short routine name, such as Morning briefing."),
+  instructions: z
+    .string()
+    .max(4000)
+    .nullish()
+    .describe("What the routine should report, in the user's own words."),
+  days: z.array(z.enum(ROUTINE_DAYS)).min(1).describe("Days the routine runs."),
+  time: z
+    .string()
+    .regex(ROUTINE_TIME_PATTERN)
+    .describe("24-hour HH:MM in assistant.routines.timezone."),
+  sendEmail: z
+    .boolean()
+    .nullish()
+    .describe("Email the result to the account address."),
+  sendToChat: z
+    .boolean()
+    .nullish()
+    .describe("Send the result to every app in assistant.routines.chatApps."),
+};
+
+const routineCreateSchema = z
+  .object(routineFieldSchemas)
+  .describe("New routine.");
+
+const routineUpdateSchema = z
   .object({
-    enabled: z
-      .boolean()
-      .nullish()
-      .describe("Whether scheduled check-ins are enabled."),
-    cronExpression: z
-      .string()
-      .trim()
-      .min(1)
-      .nullish()
-      .describe("Cron expression for the scheduled check-in cadence."),
-    messagingChannelId: z
-      .string()
-      .cuid()
-      .nullish()
-      .describe(
-        "Messaging channel ID to deliver scheduled check-ins to. Use an ID from assistant.scheduledCheckIns.availableChannels.",
-      ),
-    prompt: z
-      .string()
-      .max(4000)
-      .nullish()
-      .describe("Prompt used to generate scheduled check-in content."),
+    id: z.string().min(1).describe("Routine id from assistant.routines."),
+    enabled: z.boolean().nullish().describe("Turn the routine on or off."),
+    name: routineFieldSchemas.name.nullish(),
+    instructions: routineFieldSchemas.instructions,
+    days: routineFieldSchemas.days.nullish(),
+    time: routineFieldSchemas.time.nullish(),
+    sendEmail: routineFieldSchemas.sendEmail,
+    sendToChat: routineFieldSchemas.sendToChat,
   })
-  .refine(
-    (value) =>
-      value.enabled != null ||
-      value.cronExpression != null ||
-      value.messagingChannelId != null ||
-      value.prompt !== undefined,
-    { message: "At least one scheduled check-ins field must be provided." },
-  )
-  .describe("Scheduled check-ins configuration payload.");
+  .describe("Fields to change on an existing routine.");
 
 const draftKnowledgeUpdateSchema = z
   .object({
@@ -90,7 +100,8 @@ export const settingsPathSchema = z
     "assistant.meetingBriefs.sendEmail",
     "assistant.attachmentFiling.enabled",
     "assistant.attachmentFiling.prompt",
-    "assistant.scheduledCheckIns.config",
+    "assistant.routines.create",
+    "assistant.routines.update",
     "assistant.draftKnowledgeBase.update",
     "assistant.draftKnowledgeBase.delete",
   ])
@@ -145,12 +156,14 @@ export const settingsChangeSchema = z.discriminatedUnion("path", [
       .describe("Prompt used to file attachments, or null to clear it."),
   }),
   z.object({
+    path: z.literal("assistant.routines.create").describe("Create a routine."),
+    value: routineCreateSchema,
+  }),
+  z.object({
     path: z
-      .literal("assistant.scheduledCheckIns.config")
-      .describe("Update scheduled check-ins configuration."),
-    value: scheduledCheckInsConfigSchema.describe(
-      "Scheduled check-ins configuration payload.",
-    ),
+      .literal("assistant.routines.update")
+      .describe("Update an existing routine."),
+    value: routineUpdateSchema,
   }),
   z.object({
     path: z
@@ -270,18 +283,20 @@ export type AccountSettingsSnapshot = {
       enabled: boolean;
     }>;
   };
-  scheduledCheckIns: {
-    jobId: string | null;
-    enabled: boolean;
-    cronExpression: string | null;
-    scheduleDescription: string | null;
-    prompt: string | null;
-    nextRunAt: string | null;
-    messagingChannelId: string | null;
-    messagingChannelName: string | null;
-    availableChannels: Array<{
+  routines: {
+    timezone: string;
+    chatApps: string[];
+    routines: Array<{
       id: string;
-      label: string;
+      name: string;
+      enabled: boolean;
+      instructions: string | null;
+      days: Array<(typeof ROUTINE_DAYS)[number]> | null;
+      time: string | null;
+      scheduleDescription: string;
+      sendEmail: boolean;
+      sendToChat: boolean;
+      nextRunAt: string | null;
     }>;
   };
   draftKnowledgeBase: {
@@ -293,13 +308,6 @@ export type AccountSettingsSnapshot = {
       updatedAt: string;
     }>;
   };
-};
-
-type ScheduledCheckInsConfig = {
-  enabled: boolean;
-  cronExpression: string | null;
-  messagingChannelId: string | null;
-  prompt: string | null;
 };
 
 type DraftKnowledgeItem =
@@ -350,6 +358,7 @@ const accountSettingsSnapshotRawSelect = {
       provider: {
         in: SUPPORTED_AUTOMATION_MESSAGING_PROVIDERS,
       },
+      ...getMessagingRouteWhere(MessagingRoutePurpose.SCHEDULED_CHECK_INS),
       OR: [
         {
           provider: MessagingProvider.SLACK,
@@ -366,17 +375,8 @@ const accountSettingsSnapshotRawSelect = {
       ],
     },
     select: {
-      id: true,
       provider: true,
       teamName: true,
-      isConnected: true,
-      routes: {
-        select: {
-          purpose: true,
-          targetType: true,
-          targetId: true,
-        },
-      },
     },
   },
   knowledge: {
@@ -394,36 +394,17 @@ type AccountSettingsSnapshotRaw = Prisma.EmailAccountGetPayload<{
   select: typeof accountSettingsSnapshotRawSelect;
 }>;
 
-const scheduledCheckInsAutomationJobSelect = {
+const routineSnapshotSelect = {
   id: true,
+  name: true,
   enabled: true,
-  cronExpression: true,
   prompt: true,
+  cronExpression: true,
+  timezone: true,
+  sendEmail: true,
+  sendToChat: true,
   nextRunAt: true,
-  messagingChannelId: true,
-  messagingChannel: {
-    select: {
-      provider: true,
-      teamName: true,
-      routes: {
-        select: {
-          purpose: true,
-          targetType: true,
-          targetId: true,
-        },
-      },
-    },
-  },
 } satisfies Prisma.AutomationJobSelect;
-
-type ScheduledCheckInsAutomationJob = Prisma.AutomationJobGetPayload<{
-  select: typeof scheduledCheckInsAutomationJobSelect;
-}>;
-
-type ScheduledCheckInsSnapshotSource = {
-  automationJob: ScheduledCheckInsAutomationJob | null;
-  messagingChannels: AccountSettingsSnapshotRaw["messagingChannels"];
-};
 
 const readOnlyCapabilities = [
   {
@@ -510,8 +491,8 @@ export async function executeUpdateAssistantSettings({
       filingEnabled?: boolean;
       filingPrompt?: string | null;
     } = {};
-    let scheduledCheckInsConfig: ScheduledCheckInsConfig | null = null;
-    let hasScheduledCheckInsPremium: boolean | null = null;
+    const routineOperations: RoutineOperation[] = [];
+    let hasRoutinesPremium: boolean | null = null;
     const knowledgeOperations: Array<
       | {
           type: "update";
@@ -600,39 +581,49 @@ export async function executeUpdateAssistantSettings({
         continue;
       }
 
+      if (
+        change.path === "assistant.routines.create" ||
+        change.path === "assistant.routines.update"
+      ) {
+        const resolved =
+          change.path === "assistant.routines.create"
+            ? resolveRoutineCreate({
+                snapshot: existing.routines,
+                value: change.value,
+                pendingCreates: routineOperations.filter(
+                  (operation) => operation.type === "create",
+                ).length,
+              })
+            : resolveRoutineUpdate({
+                snapshot: existing.routines,
+                value: change.value,
+              });
+        if (!resolved) continue;
+        if ("error" in resolved) return { error: resolved.error };
+
+        if (resolved.needsPremium) {
+          hasRoutinesPremium ??= await canUseRoutines(userId);
+          if (!hasRoutinesPremium) {
+            return { error: "Premium is required for routines." };
+          }
+        }
+
+        appliedChanges.push({
+          path: change.path,
+          previous: resolved.previous,
+          next: resolved.next,
+        });
+        routineOperations.push(resolved.operation);
+        continue;
+      }
+
       const previousValue = getCurrentValue({
         snapshot: existing,
         path: change.path,
       });
-      let resolvedNextValue: unknown;
-
-      try {
-        resolvedNextValue = resolveNextValue({
-          snapshot: existing,
-          change,
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        return { error: message };
-      }
+      const resolvedNextValue: unknown = change.value;
 
       if (areValuesEqual(previousValue, resolvedNextValue)) continue;
-
-      if (
-        change.path === "assistant.scheduledCheckIns.config" &&
-        requiresScheduledCheckInsPremium({
-          current: previousValue as ScheduledCheckInsConfig,
-          next: resolvedNextValue as ScheduledCheckInsConfig,
-        })
-      ) {
-        if (hasScheduledCheckInsPremium === null) {
-          hasScheduledCheckInsPremium = await canEnableAutomationJobs(userId);
-        }
-
-        if (!hasScheduledCheckInsPremium) {
-          return { error: "Premium is required for scheduled check-ins." };
-        }
-      }
 
       appliedChanges.push({
         path: change.path,
@@ -658,10 +649,6 @@ export async function executeUpdateAssistantSettings({
           break;
         case "assistant.attachmentFiling.prompt":
           data.filingPrompt = resolvedNextValue as string | null;
-          break;
-        case "assistant.scheduledCheckIns.config":
-          scheduledCheckInsConfig =
-            resolvedNextValue as ScheduledCheckInsConfig;
           break;
       }
     }
@@ -716,12 +703,21 @@ export async function executeUpdateAssistantSettings({
       await prisma.$transaction(writeOperations);
     }
 
-    if (scheduledCheckInsConfig) {
-      await applyScheduledCheckInsConfig({
-        emailAccountId,
-        current: existing.scheduledCheckIns,
-        config: scheduledCheckInsConfig,
-      });
+    for (const operation of routineOperations) {
+      if (operation.type === "create") {
+        await createRoutine({
+          emailAccountId,
+          userId,
+          routine: operation.routine,
+        });
+      } else {
+        await updateRoutine({
+          emailAccountId,
+          userId,
+          routineId: operation.routineId,
+          changes: operation.changes,
+        });
+      }
     }
 
     return {
@@ -729,6 +725,8 @@ export async function executeUpdateAssistantSettings({
       appliedChanges,
     };
   } catch (error) {
+    if (error instanceof SafeError) return { error: error.message };
+
     logger.error("Failed to update assistant settings", { error });
     return {
       error: "Failed to update assistant settings",
@@ -752,6 +750,8 @@ function dedupeSettingsChanges(
   changes: Array<z.infer<typeof settingsChangeSchema>>,
 ) {
   const nonDedupablePaths = new Set<z.infer<typeof settingsPathSchema>>([
+    "assistant.routines.create",
+    "assistant.routines.update",
     "assistant.draftKnowledgeBase.update",
     "assistant.draftKnowledgeBase.delete",
   ]);
@@ -771,23 +771,6 @@ function dedupeSettingsChanges(
   }
 
   return dedupedReversed.reverse();
-}
-
-function resolveNextValue({
-  snapshot,
-  change,
-}: {
-  snapshot: AccountSettingsSnapshot;
-  change: z.infer<typeof settingsChangeSchema>;
-}) {
-  if (change.path === "assistant.scheduledCheckIns.config") {
-    return resolveScheduledCheckInsConfig({
-      snapshot: snapshot.scheduledCheckIns,
-      change: change.value,
-    });
-  }
-
-  return change.value;
 }
 
 function getCurrentValue({
@@ -810,13 +793,8 @@ function getCurrentValue({
       return snapshot.filingEnabled;
     case "assistant.attachmentFiling.prompt":
       return snapshot.filingPrompt;
-    case "assistant.scheduledCheckIns.config":
-      return {
-        enabled: snapshot.scheduledCheckIns.enabled,
-        cronExpression: snapshot.scheduledCheckIns.cronExpression,
-        messagingChannelId: snapshot.scheduledCheckIns.messagingChannelId,
-        prompt: snapshot.scheduledCheckIns.prompt,
-      };
+    case "assistant.routines.create":
+    case "assistant.routines.update":
     case "assistant.draftKnowledgeBase.update":
     case "assistant.draftKnowledgeBase.delete":
       return null;
@@ -868,12 +846,14 @@ export function getWritableCapabilities(snapshot: AccountSettingsSnapshot) {
       value: snapshot.filingPrompt,
     },
     {
-      path: "assistant.scheduledCheckIns",
-      title: "Scheduled check-ins",
+      path: "assistant.routines",
+      title: "Routines",
       canRead: true,
       canWrite: true,
-      value: snapshot.scheduledCheckIns,
-      writePaths: ["assistant.scheduledCheckIns.config"],
+      value: snapshot.routines,
+      writePaths: ["assistant.routines.create", "assistant.routines.update"],
+      description:
+        "Scheduled AI briefings on the user's inbox, calendar and follow-ups. assistant.routines.create takes { name, instructions?, days, time, sendEmail?, sendToChat? }. assistant.routines.update takes { id } plus only the fields to change, and enabled to turn a routine on or off. days are mon, tue, wed, thu, fri, sat, sun; time is 24-hour HH:MM in timezone. sendToChat goes to every app in chatApps; when both delivery fields are left out, a new routine uses chat if chatApps is not empty, otherwise email. A routine needs email, or chat with at least one app in chatApps. Routines can only be deleted in the Routines tab.",
     },
     {
       path: "assistant.draftKnowledgeBase",
@@ -956,219 +936,14 @@ function mergeAppendableText({
   return `${existingContent}\n${incoming}`;
 }
 
-function resolveScheduledCheckInsConfig({
-  snapshot,
-  change,
-}: {
-  snapshot: AccountSettingsSnapshot["scheduledCheckIns"];
-  change: z.infer<typeof scheduledCheckInsConfigSchema>;
-}) {
-  const enabled = change.enabled ?? snapshot.enabled;
-  const cronExpression =
-    change.cronExpression?.trim() ||
-    snapshot.cronExpression ||
-    (enabled ? DEFAULT_AUTOMATION_JOB_CRON : null);
-  const prompt =
-    change.prompt === undefined
-      ? snapshot.prompt
-      : normalizePrompt(change.prompt);
-
-  const messagingChannelId =
-    change.messagingChannelId ?? snapshot.messagingChannelId ?? null;
-
-  if (enabled && !messagingChannelId) {
-    throw new Error(
-      "Provide a messagingChannelId when enabling scheduled check-ins. Ask the user to choose a destination from availableChannels.",
-    );
-  }
-
-  if (
-    enabled &&
-    messagingChannelId &&
-    !snapshot.availableChannels.some(
-      (channel) => channel.id === messagingChannelId,
-    )
-  ) {
-    throw new Error(
-      "Selected messaging destination is unavailable. Refresh capabilities and choose another channel.",
-    );
-  }
-
-  if (enabled && !cronExpression) {
-    throw new Error(
-      "Invalid schedule. Please provide a valid cron expression.",
-    );
-  }
-
-  if (enabled && cronExpression) {
-    validateAutomationCronExpression(cronExpression);
-  }
-
-  return {
-    enabled,
-    cronExpression,
-    messagingChannelId,
-    prompt,
-  };
-}
-
-function normalizePrompt(prompt: string | null) {
-  const normalized = prompt?.trim();
-  return normalized ? normalized : null;
-}
-
-async function applyScheduledCheckInsConfig({
-  emailAccountId,
-  current,
-  config,
-}: {
-  emailAccountId: string;
-  current: AccountSettingsSnapshot["scheduledCheckIns"];
-  config: ScheduledCheckInsConfig;
-}) {
-  const cronExpression = config.cronExpression ?? DEFAULT_AUTOMATION_JOB_CRON;
-
-  const messagingChannelId =
-    config.messagingChannelId ?? current.messagingChannelId;
-
-  if (current.jobId && config.enabled && messagingChannelId) {
-    const route = await ensureScheduledCheckInsRouteForChannel({
-      emailAccountId,
-      messagingChannelId,
-    });
-    if (!route) {
-      throw new Error(
-        "Selected messaging destination is unavailable. Refresh capabilities and choose another channel.",
-      );
-    }
-  }
-
-  if (!current.jobId) {
-    if (!config.enabled || !config.messagingChannelId) return;
-
-    await createAutomationJob({
-      emailAccountId,
-      cronExpression,
-      prompt: config.prompt,
-      messagingChannelId: config.messagingChannelId,
-    });
-    return;
-  }
-
-  const nextRunAt =
-    config.enabled &&
-    getNextAutomationJobRunAt({
-      cronExpression,
-      fromDate: new Date(),
-      timezone: "UTC",
-    });
-
-  await prisma.automationJob.update({
-    where: { id: current.jobId },
-    data: {
-      enabled: config.enabled,
-      cronExpression,
-      prompt: config.prompt,
-      ...(config.messagingChannelId && {
-        messagingChannelId: config.messagingChannelId,
-      }),
-      ...(nextRunAt && { nextRunAt }),
-    },
-  });
-}
-
-function buildScheduledCheckInsSnapshot(
-  emailAccount: ScheduledCheckInsSnapshotSource,
-) {
-  const availableChannels = emailAccount.messagingChannels.map((channel) => ({
-    id: channel.id,
-    label: formatMessagingChannelLabel({
-      provider: channel.provider,
-      teamName: channel.teamName,
-      routeLabel: formatRouteTargetLabel(
-        getMessagingRoute(
-          channel.routes,
-          MessagingRoutePurpose.SCHEDULED_CHECK_INS,
-        ),
-      ),
-    }),
-  }));
-
-  return {
-    jobId: emailAccount.automationJob?.id ?? null,
-    enabled: Boolean(emailAccount.automationJob?.enabled),
-    cronExpression: emailAccount.automationJob?.cronExpression ?? null,
-    scheduleDescription: emailAccount.automationJob
-      ? describeCronSchedule(emailAccount.automationJob.cronExpression)
-      : null,
-    prompt: emailAccount.automationJob?.prompt ?? null,
-    nextRunAt: emailAccount.automationJob?.nextRunAt.toISOString() ?? null,
-    messagingChannelId: emailAccount.automationJob?.messagingChannelId ?? null,
-    messagingChannelName: emailAccount.automationJob?.messagingChannel
-      ? formatMessagingChannelLabel({
-          provider: emailAccount.automationJob.messagingChannel.provider,
-          teamName: emailAccount.automationJob.messagingChannel.teamName,
-          routeLabel: formatRouteTargetLabel(
-            getMessagingRoute(
-              emailAccount.automationJob.messagingChannel.routes,
-              MessagingRoutePurpose.SCHEDULED_CHECK_INS,
-            ),
-          ),
-        })
-      : null,
-    availableChannels,
-  };
-}
-
-function formatMessagingChannelLabel({
-  provider,
-  teamName,
-  routeLabel,
-}: {
-  provider: MessagingProvider;
-  teamName: string | null;
-  routeLabel: string | null;
-}) {
-  if (routeLabel && teamName) return `${routeLabel} (${teamName})`;
-  if (routeLabel) return routeLabel;
-  if (teamName) return teamName;
-
-  if (provider === MessagingProvider.TEAMS) return "Teams destination";
-  if (provider === MessagingProvider.TELEGRAM) return "Telegram destination";
-
-  return "Slack workspace";
-}
-
-function requiresScheduledCheckInsPremium({
-  current,
-  next,
-}: {
-  current: ScheduledCheckInsConfig;
-  next: ScheduledCheckInsConfig;
-}) {
-  return !isDisableOnlyScheduledCheckInsChange({ current, next });
-}
-
-function isDisableOnlyScheduledCheckInsChange({
-  current,
-  next,
-}: {
-  current: ScheduledCheckInsConfig;
-  next: ScheduledCheckInsConfig;
-}) {
-  return (
-    current.enabled &&
-    !next.enabled &&
-    current.cronExpression === next.cronExpression &&
-    current.messagingChannelId === next.messagingChannelId &&
-    current.prompt === next.prompt
-  );
-}
-
 export async function loadAccountSettingsSnapshot(emailAccountId: string) {
-  const [emailAccount, automationJob, digestDeliveryState] = await Promise.all([
+  const [emailAccount, routines, digestDeliveryState] = await Promise.all([
     loadAccountSettingsSnapshotRaw(emailAccountId),
-    loadScheduledCheckInsAutomationJob(emailAccountId),
+    prisma.automationJob.findMany({
+      where: { emailAccountId },
+      orderBy: { createdAt: "asc" },
+      select: routineSnapshotSelect,
+    }),
     getDigestDeliveryState({ emailAccountId }),
   ]);
 
@@ -1231,10 +1006,29 @@ export async function loadAccountSettingsSnapshot(emailAccountId: string) {
           enabled: rule.enabled,
         })),
     },
-    scheduledCheckIns: buildScheduledCheckInsSnapshot({
-      automationJob,
-      messagingChannels: emailAccount.messagingChannels,
-    }),
+    routines: {
+      timezone: getAccountTimezone(emailAccount.timezone),
+      chatApps: emailAccount.messagingChannels.map(getChatAppLabel),
+      routines: routines.map((routine) => {
+        const schedule = parseRoutineCron(routine.cronExpression);
+
+        return {
+          id: routine.id,
+          name: routine.name,
+          enabled: routine.enabled,
+          instructions: routine.prompt,
+          days: schedule?.days ?? null,
+          time: schedule?.time ?? null,
+          scheduleDescription: describeRoutineSchedule({
+            cronExpression: routine.cronExpression,
+            timezone: getRoutineTimezone(routine, emailAccount),
+          }),
+          sendEmail: routine.sendEmail,
+          sendToChat: routine.sendToChat,
+          nextRunAt: routine.enabled ? routine.nextRunAt.toISOString() : null,
+        };
+      }),
+    },
     draftKnowledgeBase: {
       totalItems: emailAccount.knowledge.length,
       items: emailAccount.knowledge.map((item) => ({
@@ -1256,9 +1050,151 @@ async function loadAccountSettingsSnapshotRaw(
   });
 }
 
-async function loadScheduledCheckInsAutomationJob(emailAccountId: string) {
-  return prisma.automationJob.findUnique({
-    where: { emailAccountId },
-    select: scheduledCheckInsAutomationJobSelect,
-  });
+type RoutineOperation =
+  | {
+      type: "create";
+      routine: Parameters<typeof createRoutine>[0]["routine"];
+    }
+  | {
+      type: "update";
+      routineId: string;
+      changes: Parameters<typeof updateRoutine>[0]["changes"];
+    };
+
+type RoutinesSnapshot = AccountSettingsSnapshot["routines"];
+
+function resolveRoutineCreate({
+  snapshot,
+  value,
+  pendingCreates,
+}: {
+  snapshot: RoutinesSnapshot;
+  value: z.infer<typeof routineCreateSchema>;
+  pendingCreates: number;
+}) {
+  if (snapshot.routines.length + pendingCreates >= MAX_ROUTINES) {
+    return {
+      error: `The user already has ${MAX_ROUTINES} routines, the most allowed. They can delete one in the Routines tab.`,
+    };
+  }
+
+  const hasDeliveryChoice = value.sendEmail != null || value.sendToChat != null;
+  const routine = {
+    name: value.name,
+    prompt: value.instructions?.trim() || null,
+    days: value.days,
+    time: value.time,
+    sendEmail: hasDeliveryChoice
+      ? Boolean(value.sendEmail)
+      : snapshot.chatApps.length === 0,
+    sendToChat: hasDeliveryChoice
+      ? Boolean(value.sendToChat)
+      : snapshot.chatApps.length > 0,
+  };
+  const deliveryError = getRoutineDeliveryError(snapshot, routine);
+  if (deliveryError) return { error: deliveryError };
+
+  return {
+    operation: { type: "create", routine } satisfies RoutineOperation,
+    previous: null,
+    next: routine,
+    needsPremium: true,
+  };
+}
+
+function resolveRoutineUpdate({
+  snapshot,
+  value,
+}: {
+  snapshot: RoutinesSnapshot;
+  value: z.infer<typeof routineUpdateSchema>;
+}) {
+  const routine = snapshot.routines.find(
+    (candidate) => candidate.id === value.id,
+  );
+  if (!routine) {
+    return {
+      error: `Routine "${value.id}" does not exist. Use an id from assistant.routines.`,
+    };
+  }
+
+  const current = {
+    enabled: routine.enabled,
+    name: routine.name,
+    instructions: routine.instructions,
+    days: routine.days,
+    time: routine.time,
+    sendEmail: routine.sendEmail,
+    sendToChat: routine.sendToChat,
+  };
+  const next = {
+    enabled: value.enabled ?? current.enabled,
+    name: value.name ?? current.name,
+    instructions:
+      value.instructions === undefined
+        ? current.instructions
+        : value.instructions?.trim() || null,
+    days: value.days ?? current.days,
+    time: value.time ?? current.time,
+    sendEmail: value.sendEmail ?? current.sendEmail,
+    sendToChat: value.sendToChat ?? current.sendToChat,
+  };
+  if (areValuesEqual(current, next)) return null;
+
+  // Checked only when delivery or the on switch changes, so a routine whose
+  // chat apps were turned off can still be renamed or rescheduled.
+  const changesDelivery =
+    next.enabled !== current.enabled ||
+    next.sendEmail !== current.sendEmail ||
+    next.sendToChat !== current.sendToChat;
+  if (next.enabled && changesDelivery) {
+    const deliveryError = getRoutineDeliveryError(snapshot, next);
+    if (deliveryError) return { error: deliveryError };
+  }
+
+  return {
+    operation: {
+      type: "update",
+      routineId: routine.id,
+      changes: {
+        enabled: value.enabled ?? undefined,
+        name: value.name ?? undefined,
+        prompt: value.instructions,
+        days: value.days ?? undefined,
+        time: value.time ?? undefined,
+        sendEmail: value.sendEmail ?? undefined,
+        sendToChat: value.sendToChat ?? undefined,
+      },
+    } satisfies RoutineOperation,
+    previous: current,
+    next,
+    needsPremium: next.enabled,
+  };
+}
+
+function getRoutineDeliveryError(
+  snapshot: RoutinesSnapshot,
+  delivery: { sendEmail: boolean; sendToChat: boolean },
+) {
+  if (delivery.sendEmail) return null;
+  if (!delivery.sendToChat) {
+    return "A routine needs sendEmail, sendToChat, or both.";
+  }
+  if (snapshot.chatApps.length === 0) {
+    return "No chat app has Routines turned on. Use sendEmail, or ask the user to turn on Routines for a chat app on the Channels page.";
+  }
+  return null;
+}
+
+function getChatAppLabel(channel: {
+  provider: MessagingProvider;
+  teamName: string | null;
+}) {
+  const name = {
+    [MessagingProvider.SLACK]: "Slack",
+    [MessagingProvider.TEAMS]: "Teams",
+    [MessagingProvider.TELEGRAM]: "Telegram",
+  }[channel.provider];
+
+  return channel.teamName ? `${name} (${channel.teamName})` : name;
 }

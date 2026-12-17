@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
 import { withEmailAccount } from "@/utils/middleware";
 import prisma from "@/utils/prisma";
-import type { Prisma } from "@/generated/prisma/client";
-import { ActionApprovalStatus } from "@/generated/prisma/enums";
-import { getApprovalExpiryCutoff } from "@/utils/action-approval";
+import { getPendingApprovalWhere } from "@/utils/action-approval.server";
 
 const LIMIT = 50;
 
@@ -17,12 +15,7 @@ export const GET = withEmailAccount("user/approvals", async (request) => {
 });
 
 async function getApprovals({ emailAccountId }: { emailAccountId: string }) {
-  // Older items can no longer be approved, so they don't count as waiting.
-  const where = {
-    approvalStatus: ActionApprovalStatus.PENDING,
-    createdAt: { gte: getApprovalExpiryCutoff() },
-    executedRule: { emailAccountId },
-  } satisfies Prisma.ExecutedActionWhereInput;
+  const where = getPendingApprovalWhere(emailAccountId);
 
   const [approvals, total] = await Promise.all([
     prisma.executedAction.findMany({

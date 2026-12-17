@@ -168,18 +168,6 @@ const baseAccountSnapshot = {
     nextOccurrenceAt: new Date("2026-02-21T09:00:00.000Z"),
   },
   rules: [],
-  automationJob: {
-    id: "automation-job-1",
-    enabled: true,
-    cronExpression: "0 9 * * 1-5",
-    prompt: "Highlight urgent items.",
-    nextRunAt: new Date("2026-02-21T09:00:00.000Z"),
-    messagingChannelId: "channel-1",
-    messagingChannel: {
-      channelName: "inbox-updates",
-      teamName: "Acme",
-    },
-  },
   messagingChannels: [
     {
       id: "channel-1",
@@ -202,6 +190,20 @@ const baseAccountSnapshot = {
   ],
 };
 
+const routines = [
+  {
+    id: "routine-1",
+    name: "Morning briefing",
+    enabled: true,
+    prompt: "Highlight urgent items.",
+    cronExpression: "0 9 * * 1-5",
+    timezone: null,
+    sendEmail: false,
+    sendToChat: true,
+    nextRunAt: new Date("2026-02-21T17:00:00.000Z"),
+  },
+];
+
 describe.runIf(shouldRunEval)(
   "Eval: assistant chat progressive tool disclosure",
   () => {
@@ -216,9 +218,7 @@ describe.runIf(shouldRunEval)(
       prisma.calendarConnection.findMany.mockResolvedValue([
         { provider: "google", refreshToken: "refresh-token" },
       ] as Awaited<ReturnType<typeof prisma.calendarConnection.findMany>>);
-      prisma.automationJob.findUnique.mockResolvedValue(
-        baseAccountSnapshot.automationJob,
-      );
+      prisma.automationJob.findMany.mockResolvedValue(routines as never);
       prisma.chatMemory.findMany.mockResolvedValue([]);
       prisma.chatMemory.findFirst.mockResolvedValue(null);
       prisma.chatMemory.create.mockResolvedValue({});

@@ -61,7 +61,6 @@ import {
   disconnectChannelAction,
 } from "@/utils/actions/messaging-channels";
 import { useSlackNotifications } from "@/app/(app)/[emailAccountId]/settings/ConnectedAppsSection";
-import { ProactiveUpdatesSetting } from "@/app/(app)/[emailAccountId]/assistant/settings/ProactiveUpdatesSetting";
 import { toastSuccess, toastError } from "@/components/Toast";
 import { getActionErrorMessage } from "@/utils/error";
 import {
@@ -107,6 +106,11 @@ const CHANNEL_FEATURES: Array<{
     description: "Get a summary before your meetings.",
   },
   {
+    purpose: MessagingRoutePurpose.SCHEDULED_CHECK_INS,
+    name: "Routines",
+    description: "Get your routines, like the morning briefing, in chat.",
+  },
+  {
     purpose: MessagingRoutePurpose.FOLLOW_UPS,
     name: "Follow-up reminders",
     description: "Get nudged about emails that need a follow-up.",
@@ -133,6 +137,7 @@ const FEATURE_SETTINGS_PATHS: Partial<
   Record<MessagingFeatureRoutePurpose, `/${string}`>
 > = {
   [MessagingRoutePurpose.MEETING_BRIEFS]: "/briefs",
+  [MessagingRoutePurpose.SCHEDULED_CHECK_INS]: "/automation?tab=routines",
   [MessagingRoutePurpose.DOCUMENT_FILINGS]: "/drive",
   [MessagingRoutePurpose.APPROVALS]: "/automation?tab=approvals",
 };
@@ -489,16 +494,6 @@ function ConnectedChannelSection({
           return (
             <div key={feature.purpose}>
               {index > 0 && <ItemSeparator />}
-              {feature.purpose === MessagingRoutePurpose.FOLLOW_UPS && (
-                <>
-                  <ProactiveUpdatesSetting
-                    channel={channel}
-                    emailAccountId={emailAccountId}
-                    onUpdate={onUpdate}
-                  />
-                  <ItemSeparator />
-                </>
-              )}
               <FeatureRouteToggle
                 name={feature.name}
                 description={feature.description}

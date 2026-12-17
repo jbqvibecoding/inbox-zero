@@ -3,7 +3,6 @@ import type { UserAIFields } from "@/utils/llms/types";
 
 export const LlmUseCase = {
   AssistantChat: "assistant-chat",
-  AutomationCheckInMessage: "automation-check-in-message",
   CalendarAvailability: "calendar-availability",
   CategorizeSender: "categorize-sender",
   CategorizeSendersBulk: "categorize-senders-bulk",
@@ -41,6 +40,7 @@ export const LlmUseCase = {
   ReplyMemoryExtraction: "reply-memory-extraction",
   ReplyMemorySelection: "reply-memory-selection",
   ReplyNudge: "reply-nudge",
+  Routine: "routine",
   Summarise: "summarise",
   TranslateEmail: "translate-email",
   UnsubscribePageState: "unsubscribe-page-state",
@@ -51,7 +51,6 @@ export type LlmUseCase = (typeof LlmUseCase)[keyof typeof LlmUseCase];
 
 export const LLM_USE_CASE_MODEL_TYPES = {
   [LlmUseCase.AssistantChat]: "chat",
-  [LlmUseCase.AutomationCheckInMessage]: "economy",
   [LlmUseCase.CalendarAvailability]: "default",
   [LlmUseCase.CategorizeSender]: "default",
   [LlmUseCase.CategorizeSendersBulk]: "economy",
@@ -88,6 +87,7 @@ export const LLM_USE_CASE_MODEL_TYPES = {
   [LlmUseCase.ReplyMemoryExtraction]: "economy",
   [LlmUseCase.ReplyMemorySelection]: "economy",
   [LlmUseCase.ReplyNudge]: "chat",
+  [LlmUseCase.Routine]: "default",
   [LlmUseCase.Summarise]: "default",
   [LlmUseCase.TranslateEmail]: "economy",
   [LlmUseCase.UnsubscribePageState]: "economy",

@@ -1,10 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
-import {
-  DigestStatus,
-  MessagingRoutePurpose,
-  MessagingRouteTargetType,
-} from "@/generated/prisma/enums";
+import { DigestStatus } from "@/generated/prisma/enums";
 import { createTestLogger } from "@/__tests__/helpers";
 import { isActivePremium } from "@/utils/premium";
 import { getUserPremium } from "@/utils/user/get";
@@ -25,15 +21,18 @@ vi.mock("@/utils/user/get", () => ({
 const logger = createTestLogger();
 const mockGetUserPremium = vi.mocked(getUserPremium);
 const mockIsActivePremium = vi.mocked(isActivePremium);
-const slackRulesRoute = {
-  purpose: MessagingRoutePurpose.RULE_NOTIFICATIONS,
-  targetType: MessagingRouteTargetType.CHANNEL,
-  targetId: "C123",
-};
-const slackScheduledCheckInsRoute = {
-  purpose: MessagingRoutePurpose.SCHEDULED_CHECK_INS,
-  targetType: MessagingRouteTargetType.CHANNEL,
-  targetId: "C456",
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"];
+
+const morningBriefing = {
+  id: "routine-1",
+  name: "Morning briefing",
+  enabled: true,
+  prompt: "Highlight urgent items.",
+  cronExpression: "0 8 * * 1-5",
+  timezone: null,
+  sendEmail: true,
+  sendToChat: true,
+  nextRunAt: new Date("2026-02-23T16:00:00.000Z"),
 };
 
 const baseAccountSnapshot = {
@@ -76,29 +75,7 @@ const baseAccountSnapshot = {
       actions: [],
     },
   ],
-  automationJob: {
-    id: "automation-job-1",
-    enabled: true,
-    cronExpression: "0 9 * * 1-5",
-    prompt: "Highlight urgent items.",
-    nextRunAt: new Date("2026-02-21T09:00:00.000Z"),
-    messagingChannelId: "c000000000000000000000000",
-    messagingChannel: {
-      provider: "SLACK",
-      teamName: "Acme",
-      routes: [slackRulesRoute, slackScheduledCheckInsRoute],
-    },
-  },
-  messagingChannels: [
-    {
-      id: "c000000000000000000000000",
-      provider: "SLACK",
-      teamName: "Acme",
-      isConnected: true,
-      accessToken: "token-1",
-      routes: [slackRulesRoute, slackScheduledCheckInsRoute],
-    },
-  ],
+  messagingChannels: [{ provider: "SLACK", teamName: "Acme" }],
   knowledge: [
     {
       id: "knowledge-1",
@@ -114,9 +91,7 @@ describe("chat settings tools", () => {
     vi.clearAllMocks();
     mockGetUserPremium.mockResolvedValue({});
     mockIsActivePremium.mockReturnValue(true);
-    prisma.automationJob.findUnique.mockResolvedValue(
-      baseAccountSnapshot.automationJob,
-    );
+    prisma.automationJob.findMany.mockResolvedValue([morningBriefing]);
     prisma.digestItem.count.mockResolvedValue(2);
     prisma.digest.findFirst.mockResolvedValue({
       status: DigestStatus.SENT,
@@ -138,7 +113,7 @@ describe("chat settings tools", () => {
     const result = await toolInstance.execute({});
 
     expect(result).toMatchObject({
-      snapshotVersion: "2026-07-30",
+      snapshotVersion: "2026-12-16",
       account: {
         email: "user@example.com",
         provider: "google",
@@ -205,25 +180,33 @@ describe("chat settings tools", () => {
       "sent automatically to delivery.destinationEmail",
     );
 
-    const scheduledCheckInsCapability = result.capabilities.find(
-      (capability) => capability.path === "assistant.scheduledCheckIns",
+    const routinesCapability = result.capabilities.find(
+      (capability) => capability.path === "assistant.routines",
     );
-    expect(scheduledCheckInsCapability).toMatchObject({
+    expect(routinesCapability).toMatchObject({
       canRead: true,
       canWrite: true,
       value: {
-        enabled: true,
-        cronExpression: "0 9 * * 1-5",
-        messagingChannelId: "c000000000000000000000000",
-        messagingChannelName: "#C456 (Acme)",
-        availableChannels: [
+        timezone: "America/Los_Angeles",
+        chatApps: ["Slack (Acme)"],
+        routines: [
           {
-            id: "c000000000000000000000000",
-            label: "#C456 (Acme)",
+            id: "routine-1",
+            name: "Morning briefing",
+            enabled: true,
+            instructions: "Highlight urgent items.",
+            days: WEEKDAYS,
+            time: "08:00",
+            scheduleDescription: expect.stringMatching(
+              /^Weekdays at 8:00 AM P[SD]T$/,
+            ),
+            sendEmail: true,
+            sendToChat: true,
+            nextRunAt: "2026-02-23T16:00:00.000Z",
           },
         ],
       },
-      writePaths: ["assistant.scheduledCheckIns.config"],
+      writePaths: ["assistant.routines.create", "assistant.routines.update"],
     });
 
     const draftKnowledgeCapability = result.capabilities.find(
@@ -387,11 +370,10 @@ describe("chat settings tools", () => {
     expect(prisma.emailAccount.update).not.toHaveBeenCalled();
   });
 
-  it("updates scheduled check-ins configuration", async () => {
+  it("creates a routine with only the delivery the user asked for", async () => {
     prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
-    mockGetUserPremium.mockResolvedValue(null);
-    mockIsActivePremium.mockReturnValue(false);
-    prisma.automationJob.update.mockResolvedValue({});
+    prisma.automationJob.count.mockResolvedValue(1);
+    prisma.automationJob.create.mockResolvedValue({ id: "routine-2" });
 
     const toolInstance = updateAssistantSettingsTool({
       email: "user@example.com",
@@ -403,33 +385,37 @@ describe("chat settings tools", () => {
     const result = await toolInstance.execute({
       changes: [
         {
-          path: "assistant.scheduledCheckIns.config",
+          path: "assistant.routines.create",
           value: {
-            enabled: false,
+            name: "Early briefing",
+            days: WEEKDAYS,
+            time: "07:30",
+            sendEmail: true,
           },
         },
       ],
     });
 
-    expect(prisma.automationJob.update).toHaveBeenCalledWith({
-      where: { id: "automation-job-1" },
-      data: {
-        enabled: false,
-        cronExpression: "0 9 * * 1-5",
-        prompt: "Highlight urgent items.",
-        messagingChannelId: "c000000000000000000000000",
-      },
+    expect(result).toMatchObject({ success: true });
+    expect(prisma.automationJob.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        emailAccountId: "email-account-1",
+        name: "Early briefing",
+        prompt: null,
+        cronExpression: "30 7 * * 1-5",
+        timezone: null,
+        sendEmail: true,
+        sendToChat: false,
+      }),
+      select: { id: true },
     });
-    expect(result).toMatchObject({
-      success: true,
-    });
-    expect(mockGetUserPremium).not.toHaveBeenCalled();
   });
 
-  it("blocks scheduled check-ins configuration changes without premium", async () => {
-    prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
-    mockGetUserPremium.mockResolvedValue(null);
-    mockIsActivePremium.mockReturnValue(false);
+  it("refuses a chat-only routine when no chat app has Routines on", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue({
+      ...baseAccountSnapshot,
+      messagingChannels: [],
+    });
 
     const toolInstance = updateAssistantSettingsTool({
       email: "user@example.com",
@@ -441,33 +427,27 @@ describe("chat settings tools", () => {
     const result = await toolInstance.execute({
       changes: [
         {
-          path: "assistant.scheduledCheckIns.config",
+          path: "assistant.routines.create",
           value: {
-            prompt: "Summarize only unread items.",
+            name: "Wrap-up",
+            days: WEEKDAYS,
+            time: "17:00",
+            sendToChat: true,
           },
         },
       ],
     });
 
     expect(result).toEqual({
-      error: "Premium is required for scheduled check-ins.",
+      error: expect.stringContaining("No chat app has Routines turned on."),
     });
-    expect(mockGetUserPremium).toHaveBeenCalledWith({ userId: "user-1" });
-    expect(prisma.automationJob.update).not.toHaveBeenCalled();
     expect(prisma.automationJob.create).not.toHaveBeenCalled();
   });
 
-  it("requires explicit messagingChannelId when enabling scheduled check-ins", async () => {
-    prisma.emailAccount.findUnique.mockResolvedValue({
-      ...baseAccountSnapshot,
-      messagingChannels: [
-        {
-          ...baseAccountSnapshot.messagingChannels[0],
-          id: "channel-2",
-        },
-      ],
-    });
-    prisma.automationJob.findUnique.mockResolvedValue(null);
+  it("blocks changes that leave a routine on without premium", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
+    mockGetUserPremium.mockResolvedValue(null);
+    mockIsActivePremium.mockReturnValue(false);
 
     const toolInstance = updateAssistantSettingsTool({
       email: "user@example.com",
@@ -479,181 +459,86 @@ describe("chat settings tools", () => {
     const result = await toolInstance.execute({
       changes: [
         {
-          path: "assistant.scheduledCheckIns.config",
-          value: {
-            enabled: true,
-          },
+          path: "assistant.routines.update",
+          value: { id: "routine-1", time: "09:00" },
+        },
+      ],
+    });
+
+    expect(result).toEqual({ error: "Premium is required for routines." });
+    expect(mockGetUserPremium).toHaveBeenCalledWith({ userId: "user-1" });
+    expect(prisma.automationJob.update).not.toHaveBeenCalled();
+  });
+
+  it("turns a routine off without premium", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
+    mockGetUserPremium.mockResolvedValue(null);
+    mockIsActivePremium.mockReturnValue(false);
+    prisma.automationJob.findFirst.mockResolvedValue({
+      ...morningBriefing,
+      emailAccount: { timezone: "America/Los_Angeles" },
+    } as never);
+    prisma.automationJob.update.mockResolvedValue({} as never);
+
+    const toolInstance = updateAssistantSettingsTool({
+      email: "user@example.com",
+      emailAccountId: "email-account-1",
+      userId: "user-1",
+      logger,
+    });
+
+    const result = await toolInstance.execute({
+      changes: [
+        {
+          path: "assistant.routines.update",
+          value: { id: "routine-1", enabled: false },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({ success: true });
+    expect(prisma.automationJob.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: "routine-1", emailAccountId: "email-account-1" },
+      }),
+    );
+    expect(prisma.automationJob.update).toHaveBeenCalledWith({
+      where: { id: "routine-1" },
+      data: {
+        enabled: false,
+        cronExpression: "0 8 * * 1-5",
+        timezone: null,
+        sendEmail: true,
+        sendToChat: true,
+      },
+    });
+    expect(mockGetUserPremium).not.toHaveBeenCalled();
+  });
+
+  it("rejects updates to a routine the account does not have", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
+
+    const toolInstance = updateAssistantSettingsTool({
+      email: "user@example.com",
+      emailAccountId: "email-account-1",
+      userId: "user-1",
+      logger,
+    });
+
+    const result = await toolInstance.execute({
+      changes: [
+        {
+          path: "assistant.routines.update",
+          value: { id: "routine-other", enabled: false },
         },
       ],
     });
 
     expect(result).toEqual({
       error:
-        "Provide a messagingChannelId when enabling scheduled check-ins. Ask the user to choose a destination from availableChannels.",
+        'Routine "routine-other" does not exist. Use an id from assistant.routines.',
     });
-    expect(prisma.automationJob.create).not.toHaveBeenCalled();
-  });
-
-  it("exposes connected channels as scheduled check-in candidates", async () => {
-    prisma.emailAccount.findUnique.mockResolvedValue({
-      ...baseAccountSnapshot,
-      messagingChannels: [
-        {
-          ...baseAccountSnapshot.messagingChannels[0],
-          routes: [slackRulesRoute],
-        },
-      ],
-    });
-    prisma.automationJob.findUnique.mockResolvedValue(null);
-
-    const toolInstance = getAssistantCapabilitiesTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-1",
-      provider: "google",
-      logger,
-    });
-
-    const result = await toolInstance.execute({});
-    const scheduledCheckInsCapability = result.capabilities.find(
-      (capability) => capability.path === "assistant.scheduledCheckIns",
-    );
-
-    expect(scheduledCheckInsCapability).toMatchObject({
-      value: {
-        availableChannels: [
-          {
-            id: "c000000000000000000000000",
-            label: "Acme",
-          },
-        ],
-      },
-    });
-  });
-
-  it("creates a scheduled route directly when enabling scheduled check-ins", async () => {
-    prisma.emailAccount.findUnique.mockResolvedValue({
-      ...baseAccountSnapshot,
-      messagingChannels: [
-        {
-          ...baseAccountSnapshot.messagingChannels[0],
-          routes: [slackRulesRoute],
-        },
-      ],
-    });
-    prisma.automationJob.findUnique.mockResolvedValue(null);
-    prisma.messagingChannel.findUnique.mockResolvedValue({
-      id: "c000000000000000000000000",
-      provider: "SLACK",
-      isConnected: true,
-      accessToken: "token-1",
-      providerUserId: "U123",
-      teamId: "T123",
-      routes: [],
-    } as any);
-    prisma.automationJob.create.mockResolvedValue({});
-
-    const toolInstance = updateAssistantSettingsTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-1",
-      userId: "user-1",
-      logger,
-    });
-
-    const result = await toolInstance.execute({
-      changes: [
-        {
-          path: "assistant.scheduledCheckIns.config",
-          value: {
-            enabled: true,
-            messagingChannelId: "c000000000000000000000000",
-          },
-        },
-      ],
-    });
-
-    expect(result).toMatchObject({
-      success: true,
-    });
-    expect(prisma.messagingRoute.create).toHaveBeenCalledWith({
-      data: {
-        messagingChannelId: "c000000000000000000000000",
-        purpose: MessagingRoutePurpose.SCHEDULED_CHECK_INS,
-        targetType: MessagingRouteTargetType.DIRECT_MESSAGE,
-        targetId: "U123",
-      },
-    });
-    expect(prisma.automationJob.create).toHaveBeenCalledWith({
-      data: expect.objectContaining({
-        enabled: true,
-        name: "Scheduled check-ins",
-        cronExpression: "0 9,14 * * 1-5",
-        prompt: null,
-        messagingChannelId: "c000000000000000000000000",
-        emailAccountId: "email-account-1",
-      }),
-    });
-  });
-
-  it("allows disabling scheduled check-ins even when current channel is stale", async () => {
-    prisma.emailAccount.findUnique.mockResolvedValue({
-      ...baseAccountSnapshot,
-      messagingChannels: [
-        {
-          ...baseAccountSnapshot.messagingChannels[0],
-          id: "channel-stale",
-          isConnected: false,
-          accessToken: null,
-          routes: [],
-        },
-      ],
-    });
-    prisma.automationJob.findUnique.mockResolvedValue({
-      ...baseAccountSnapshot.automationJob,
-      messagingChannelId: "channel-stale",
-      messagingChannel: {
-        provider: "SLACK",
-        teamName: "Acme",
-        routes: [
-          {
-            purpose: MessagingRoutePurpose.SCHEDULED_CHECK_INS,
-            targetType: MessagingRouteTargetType.CHANNEL,
-            targetId: "C999",
-          },
-        ],
-      },
-    });
-    prisma.automationJob.update.mockResolvedValue({});
-
-    const toolInstance = updateAssistantSettingsTool({
-      email: "user@example.com",
-      emailAccountId: "email-account-1",
-      userId: "user-1",
-      logger,
-    });
-
-    const result = await toolInstance.execute({
-      changes: [
-        {
-          path: "assistant.scheduledCheckIns.config",
-          value: {
-            enabled: false,
-          },
-        },
-      ],
-    });
-
-    expect(result).toMatchObject({
-      success: true,
-    });
-    expect(prisma.automationJob.update).toHaveBeenCalledWith({
-      where: { id: "automation-job-1" },
-      data: {
-        enabled: false,
-        cronExpression: "0 9 * * 1-5",
-        prompt: "Highlight urgent items.",
-        messagingChannelId: "channel-stale",
-      },
-    });
+    expect(prisma.automationJob.update).not.toHaveBeenCalled();
   });
 
   it("updates and deletes existing draft knowledge base entries", async () => {

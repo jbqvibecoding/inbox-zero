@@ -34,6 +34,7 @@ export type MessagingChannelDestinations = {
 };
 
 export type MessagingFeatureRoutePurpose =
+  | typeof MessagingRoutePurpose.SCHEDULED_CHECK_INS
   | typeof MessagingRoutePurpose.MEETING_BRIEFS
   | typeof MessagingRoutePurpose.DOCUMENT_FILINGS
   | typeof MessagingRoutePurpose.DIGESTS
@@ -44,6 +45,7 @@ const FEATURE_ROUTE_DESTINATION_KEYS: Record<
   MessagingFeatureRoutePurpose,
   keyof MessagingChannelDestinations
 > = {
+  [MessagingRoutePurpose.SCHEDULED_CHECK_INS]: "scheduledCheckIns",
   [MessagingRoutePurpose.MEETING_BRIEFS]: "meetingBriefs",
   [MessagingRoutePurpose.DOCUMENT_FILINGS]: "documentFilings",
   [MessagingRoutePurpose.DIGESTS]: "digests",
@@ -152,12 +154,6 @@ export function hasRuleNotificationRoute(
   destinations: MessagingChannelDestinations,
 ) {
   return destinations.ruleNotifications.enabled;
-}
-
-export function hasScheduledCheckInsRoute(
-  destinations: MessagingChannelDestinations,
-) {
-  return destinations.scheduledCheckIns.enabled;
 }
 
 export function canEnableMessagingFeatureRoute(

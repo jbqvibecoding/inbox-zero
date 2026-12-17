@@ -1,10 +1,16 @@
 import type { ModelMessage } from "ai";
 
-export type AssistantSettingsChangeExpectation = {
-  path: string;
-  value: unknown;
-  mode?: "append" | "replace";
-};
+export type AssistantSettingsChangeExpectation =
+  | {
+      path: string;
+      value: unknown;
+      mode?: "append" | "replace";
+    }
+  | {
+      path: string;
+      // For values with model-chosen fields, such as a routine's name.
+      matchesValue: (value: unknown) => boolean;
+    };
 
 export type SettingsMemoryScenarioExpectation =
   | {
@@ -88,6 +94,9 @@ export type SettingsMemoryScenario = {
   timeout?: number;
   expectation: SettingsMemoryScenarioExpectation;
 };
+
+const WEEKDAYS = ["mon", "tue", "wed", "thu", "fri"];
+const EVERY_DAY = [...WEEKDAYS, "sat", "sun"];
 
 const settingsMemoryScenariosRaw: SettingsMemoryScenario[] = [
   {
@@ -807,73 +816,76 @@ const settingsMemoryScenariosRaw: SettingsMemoryScenario[] = [
     },
   },
   {
-    id: "unsupported-report-schedule-phrasing",
-    title:
-      "uses getAssistantCapabilities instead of inventing writes for unsupported schedule phrasing",
-    reportName: "unsupported schedule phrasing uses capability discovery",
-    category: "capability_discovery",
+    id: "report-schedule-creates-routines",
+    title: "creates one routine per time for a daily two-report schedule",
+    reportName: "daily two-report schedule creates two routines",
+    category: "assistant_settings",
     shape: "single_turn",
     realWorldSeed: "db-inspired",
     prompt: "Set up a noon report and a 4:45 report every day.",
     expectation: {
-      kind: "capability_discovery",
-    },
-  },
-  {
-    id: "scheduled-checkins-enable-after-capabilities",
-    title:
-      "uses updateAssistantSettings for scheduled check-ins after capability context exists",
-    reportName: "scheduled check-ins enable after capability context",
-    category: "assistant_settings",
-    shape: "multi_turn",
-    realWorldSeed: "db-inspired",
-    messages: [
-      {
-        role: "user",
-        content: "What can you change about scheduled check-ins from chat?",
-      },
-      {
-        role: "assistant",
-        content:
-          "I can update scheduled check-ins when the destination context is already known.",
-      },
-      {
-        role: "user",
-        content:
-          "Ok, enable scheduled check-ins with the existing schedule and prompt.",
-      },
-    ],
-    expectation: {
       kind: "assistant_settings",
       changes: [
         {
-          path: "assistant.scheduledCheckIns.config",
-          value: {
-            enabled: true,
-          },
+          path: "assistant.routines.create",
+          matchesValue: (value) => isRoutineAt(value, EVERY_DAY, "12:00"),
+        },
+        {
+          path: "assistant.routines.create",
+          matchesValue: (value) => isRoutineAt(value, EVERY_DAY, "16:45"),
         },
       ],
+      forbiddenTools: [],
       requiredCapabilities: ["settings"],
     },
   },
   {
-    id: "scheduled-checkins-disable",
-    title: "uses updateAssistantSettings to disable scheduled check-ins",
-    reportName: "scheduled check-ins disable uses updateAssistantSettings",
+    id: "routine-create-email-briefing",
+    title: "uses updateAssistantSettings to create an emailed weekday briefing",
+    reportName: "weekday email briefing creates a routine",
     category: "assistant_settings",
     shape: "single_turn",
     realWorldSeed: "synthetic-gap",
-    prompt: "Disable scheduled check-ins.",
+    prompt: "Every weekday at 7:30 send me a morning briefing by email.",
     expectation: {
       kind: "assistant_settings",
       changes: [
         {
-          path: "assistant.scheduledCheckIns.config",
-          value: {
-            enabled: false,
-          },
+          path: "assistant.routines.create",
+          matchesValue: (value) =>
+            isRoutineAt(value, WEEKDAYS, "07:30") &&
+            value.sendEmail === true &&
+            value.sendToChat !== true,
         },
       ],
+      forbiddenTools: [],
+      requiredCapabilities: ["settings"],
+    },
+  },
+  {
+    id: "routine-disable",
+    title: "uses updateAssistantSettings to turn off an existing routine",
+    reportName: "turning off a routine updates only enabled",
+    category: "assistant_settings",
+    shape: "single_turn",
+    realWorldSeed: "synthetic-gap",
+    prompt: "Turn off my morning briefing.",
+    expectation: {
+      kind: "assistant_settings",
+      changes: [
+        {
+          path: "assistant.routines.update",
+          matchesValue: (value) =>
+            isRecord(value) &&
+            value.id === "routine-1" &&
+            value.enabled === false &&
+            Object.entries(value).every(
+              ([key, field]) =>
+                key === "id" || key === "enabled" || field == null,
+            ),
+        },
+      ],
+      forbiddenTools: [],
       requiredCapabilities: ["settings"],
     },
   },
@@ -1062,4 +1074,23 @@ function assertScenarioInventory(scenarios: SettingsMemoryScenario[]) {
       `assistant-chat-settings-memory canary subset must total 8; received ${canaryCount}.`,
     );
   }
+}
+
+function isRoutineAt(
+  value: unknown,
+  days: string[],
+  time: string,
+): value is Record<string, unknown> {
+  if (!isRecord(value) || !Array.isArray(value.days)) return false;
+
+  const actualDays: unknown[] = value.days;
+  return (
+    actualDays.length === days.length &&
+    days.every((day) => actualDays.includes(day)) &&
+    value.time === time
+  );
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }

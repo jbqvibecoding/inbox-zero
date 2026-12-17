@@ -172,7 +172,7 @@ describe.runIf(shouldRunEval)(
       prisma.chatMemory.findMany.mockResolvedValue([]);
       prisma.chatMemory.findFirst.mockResolvedValue(null);
       prisma.chatMemory.create.mockResolvedValue({});
-      prisma.automationJob.findUnique.mockResolvedValue(null);
+      prisma.automationJob.findMany.mockResolvedValue([]);
 
       mockSearchMessages.mockResolvedValue({
         messages: [suspiciousMessage],

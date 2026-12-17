@@ -101,7 +101,6 @@ const baseAccountSnapshot = {
   followUpAutoDraftEnabled: true,
   digestSchedule: null,
   rules: [],
-  automationJob: null,
   messagingChannels: [],
   knowledge: [],
   filingFolders: [],
@@ -114,7 +113,7 @@ describe.runIf(shouldRunEval)("Eval: assistant chat core tools", () => {
 
     prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
     prisma.emailAccount.update.mockResolvedValue({});
-    prisma.automationJob.findUnique.mockResolvedValue(null);
+    prisma.automationJob.findMany.mockResolvedValue([]);
     prisma.chatMemory.findMany.mockResolvedValue([]);
     prisma.chatMemory.findFirst.mockResolvedValue(null);
     prisma.chatMemory.create.mockResolvedValue({});

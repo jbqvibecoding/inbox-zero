@@ -4,20 +4,18 @@ import { withError } from "@/utils/middleware";
 import { hasCronSecret, hasPostCronSecret } from "@/utils/cron";
 import { captureException } from "@/utils/error";
 import type { Logger } from "@/utils/logger";
-import { getNextAutomationJobRunAt } from "@/utils/automation-jobs/cron";
+import {
+  getNextAutomationJobRunAt,
+  getRoutineTimezone,
+} from "@/utils/automation-jobs/cron";
 import { AutomationJobRunStatus } from "@/generated/prisma/enums";
 import { isDuplicateError } from "@/utils/prisma-helpers";
 import { getPremiumUserFilter } from "@/utils/premium";
-import { enqueueBackgroundJob } from "@/utils/queue/dispatch";
-import {
-  isAutomationMessagingChannelReady,
-  SUPPORTED_AUTOMATION_MESSAGING_PROVIDERS,
-} from "@/utils/automation-jobs/messaging-channel";
+import { enqueueAutomationJobRun } from "@/utils/automation-jobs/enqueue";
 
 export const maxDuration = 300;
 
 const BATCH_SIZE = 100;
-const AUTOMATION_JOBS_TOPIC = "automation-jobs-execute";
 
 export const GET = withError("cron/automation-jobs", async (request) => {
   if (!hasCronSecret(request)) {
@@ -50,33 +48,15 @@ async function enqueueDueAutomationJobs(logger: Logger) {
     where: {
       enabled: true,
       nextRunAt: { lte: now },
-      messagingChannel: {
-        isConnected: true,
-        provider: { in: SUPPORTED_AUTOMATION_MESSAGING_PROVIDERS },
-        emailAccount: {
-          ...getPremiumUserFilter(),
-        },
-      },
+      emailAccount: getPremiumUserFilter(),
     },
     select: {
       id: true,
       emailAccountId: true,
       nextRunAt: true,
       cronExpression: true,
-      messagingChannel: {
-        select: {
-          provider: true,
-          isConnected: true,
-          accessToken: true,
-          providerUserId: true,
-          routes: {
-            select: {
-              purpose: true,
-              targetId: true,
-            },
-          },
-        },
-      },
+      timezone: true,
+      emailAccount: { select: { timezone: true } },
     },
     orderBy: { nextRunAt: "asc" },
     take: BATCH_SIZE,
@@ -98,29 +78,11 @@ async function enqueueDueAutomationJobs(logger: Logger) {
     let runId: string | null = null;
 
     try {
-      if (!isAutomationMessagingChannelReady(job.messagingChannel)) {
-        const nextRunAt = await deferAutomationJobUntilNextRun({
-          automationJobId: job.id,
-          scheduledFor: job.nextRunAt,
-          cronExpression: job.cronExpression,
-          now,
-        });
-
-        jobLogger.info(
-          "Skipped automation job because messaging channel is not ready",
-          {
-            deferred: Boolean(nextRunAt),
-            nextRunAt,
-          },
-        );
-        skipped += 1;
-        continue;
-      }
-
       runId = await claimDueJobRun({
         automationJobId: job.id,
         scheduledFor: job.nextRunAt,
         cronExpression: job.cronExpression,
+        timezone: getRoutineTimezone(job, job.emailAccount),
         now,
       });
 
@@ -132,14 +94,8 @@ async function enqueueDueAutomationJobs(logger: Logger) {
 
       claimed += 1;
 
-      const dispatchMode = await enqueueBackgroundJob({
-        topic: AUTOMATION_JOBS_TOPIC,
-        body: { automationJobRunId: runId },
-        qstash: {
-          queueName: "automation-jobs",
-          parallelism: 3,
-          path: "/api/automation-jobs/execute",
-        },
+      const dispatchMode = await enqueueAutomationJobRun({
+        automationJobRunId: runId,
         logger: jobLogger,
       });
 
@@ -187,11 +143,13 @@ async function claimDueJobRun({
   automationJobId,
   scheduledFor,
   cronExpression,
+  timezone,
   now,
 }: {
   automationJobId: string;
   scheduledFor: Date;
   cronExpression: string;
+  timezone: string;
   now: Date;
 }) {
   try {
@@ -200,7 +158,7 @@ async function claimDueJobRun({
       const nextRunAt = getNextAutomationJobRunAt({
         cronExpression,
         fromDate: baselineFromDate,
-        timezone: "UTC",
+        timezone,
       });
 
       const claim = await tx.automationJob.updateMany({
@@ -230,36 +188,4 @@ async function claimDueJobRun({
 
     throw error;
   }
-}
-
-async function deferAutomationJobUntilNextRun({
-  automationJobId,
-  scheduledFor,
-  cronExpression,
-  now,
-}: {
-  automationJobId: string;
-  scheduledFor: Date;
-  cronExpression: string;
-  now: Date;
-}) {
-  const baselineFromDate = scheduledFor > now ? scheduledFor : now;
-  const nextRunAt = getNextAutomationJobRunAt({
-    cronExpression,
-    fromDate: baselineFromDate,
-    timezone: "UTC",
-  });
-
-  const update = await prisma.automationJob.updateMany({
-    where: {
-      id: automationJobId,
-      enabled: true,
-      nextRunAt: scheduledFor,
-    },
-    data: { nextRunAt },
-  });
-
-  if (update.count === 0) return null;
-
-  return nextRunAt;
 }

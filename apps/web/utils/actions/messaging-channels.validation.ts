@@ -19,6 +19,7 @@ export const updateSlackRouteBody = z.object({
 export const updateMessagingFeatureRouteBody = z.object({
   channelId: z.string().min(1),
   purpose: z.enum([
+    MessagingRoutePurpose.SCHEDULED_CHECK_INS,
     MessagingRoutePurpose.MEETING_BRIEFS,
     MessagingRoutePurpose.DOCUMENT_FILINGS,
     MessagingRoutePurpose.DIGESTS,

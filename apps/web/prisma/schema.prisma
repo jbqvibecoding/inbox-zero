@@ -267,6 +267,7 @@ model EmailAccount {
   meetingRecordings      MeetingRecording[]
   driveConnections       DriveConnection[]
   messagingChannels      MessagingChannel[]
+  automationJobs         AutomationJob[]
   documentFilings        DocumentFiling[]
   filingFolders          FilingFolder[]
   apiKeys                ApiKey[]
@@ -1835,7 +1836,6 @@ model MessagingChannel {
   emailAccountId  String
   emailAccount    EmailAccount     @relation(fields: [emailAccountId], references: [id], onDelete: Cascade)
   routes          MessagingRoute[]
-  automationJobs  AutomationJob[]
   actions         Action[]
   executedActions ExecutedAction[]
 
@@ -1864,6 +1864,7 @@ model MessagingRoute {
   @@unique([messagingChannelId, purpose])
 }
 
+// A routine: a scheduled AI briefing on the user's inbox, calendar and follow-ups.
 model AutomationJob {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
@@ -1871,24 +1872,23 @@ model AutomationJob {
 
   name           String
   enabled        Boolean @default(true)
-  prompt         String? @db.Text
-  cronExpression String // UTC cron expression
+  prompt         String? @db.Text // The routine's instructions
+  cronExpression String // On the wall clock of `timezone`
+  timezone       String? // Null follows EmailAccount.timezone
 
   nextRunAt DateTime
 
-  messagingChannelId String
-  messagingChannel   MessagingChannel @relation(fields: [messagingChannelId, emailAccountId], references: [id, emailAccountId], onDelete: Cascade)
+  sendEmail  Boolean @default(false)
+  // Sent to every connected chat app with a SCHEDULED_CHECK_INS route
+  sendToChat Boolean @default(true)
 
   emailAccountId String
+  emailAccount   EmailAccount @relation(fields: [emailAccountId], references: [id], onDelete: Cascade)
 
   runs AutomationJobRun[]
 
-  // Current product behavior is one automation job per account.
-  // Remove this when we support managing multiple jobs per account.
-  @@unique([emailAccountId])
   @@index([emailAccountId, enabled, nextRunAt])
   @@index([enabled, nextRunAt])
-  @@index([messagingChannelId, emailAccountId])
 }
 
 model AutomationJobRun {
@@ -1899,9 +1899,8 @@ model AutomationJobRun {
   scheduledFor DateTime
   processedAt  DateTime?
 
-  outboundMessage   String? @db.Text
-  providerMessageId String? // Provider message ID (e.g. Slack `ts`)
-  error             String? @db.Text
+  outboundMessage String? @db.Text
+  error           String? @db.Text
 
   automationJobId String
   automationJob   AutomationJob @relation(fields: [automationJobId], references: [id], onDelete: Cascade)

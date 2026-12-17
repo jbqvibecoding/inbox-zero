@@ -117,20 +117,6 @@ const baseAccountSnapshot = {
     nextOccurrenceAt: new Date("2026-02-21T09:01:00.000Z"),
   },
   rules: [],
-  automationJob: {
-    id: "automation-job-1",
-    enabled: true,
-    cronExpression: "0 9 * * 1-5",
-    prompt: "Highlight urgent items.",
-    nextRunAt: new Date("2026-02-21T09:00:00.000Z"),
-    messagingChannelId: "channel-1",
-    messagingChannel: {
-      provider: "SLACK",
-      channelName: "inbox-updates",
-      teamName: "Acme",
-      routes: [],
-    },
-  },
   messagingChannels: [
     {
       id: "channel-1",
@@ -155,6 +141,21 @@ const baseAccountSnapshot = {
   ],
 };
 let accountSnapshot: typeof baseAccountSnapshot;
+
+const baseRoutines = [
+  {
+    id: "routine-1",
+    name: "Morning briefing",
+    enabled: true,
+    prompt: "Highlight urgent items.",
+    cronExpression: "0 9 * * 1-5",
+    timezone: null as string | null,
+    sendEmail: false,
+    sendToChat: true,
+    nextRunAt: new Date("2026-02-23T17:00:00.000Z"),
+  },
+];
+let routines: typeof baseRoutines;
 
 describe.runIf(shouldRunEval)(
   "Eval: assistant chat settings and memory",
@@ -625,11 +626,14 @@ function hasExpectedSettingsUpdate(
 
   return settingsCalls.slice(matchingCallIndex + 1).every((settingsCall) =>
     settingsCall.changes.every((actualChange) => {
-      const expectedChange = expectedChanges.find(
+      const expectedForPath = expectedChanges.filter(
         (candidate) => candidate.path === actualChange.path,
       );
       return (
-        !expectedChange || matchesExpectedChange(actualChange, expectedChange)
+        expectedForPath.length === 0 ||
+        expectedForPath.some((expectedChange) =>
+          matchesExpectedChange(actualChange, expectedChange),
+        )
       );
     }),
   );
@@ -654,14 +658,12 @@ function configureSettingsScenarioState(scenario: SettingsMemoryScenario) {
       accountSnapshot.filingEnabled = true;
       accountSnapshot.filingPrompt = "File attachments by project.";
       break;
-    case "scheduled-checkins-enable-after-capabilities":
-      accountSnapshot.automationJob.enabled = false;
-      break;
   }
 }
 
 function configureStatefulSettingsMocks() {
   accountSnapshot = structuredClone(baseAccountSnapshot);
+  routines = structuredClone(baseRoutines);
 
   prisma.emailAccount.findUnique.mockImplementation(
     async () => accountSnapshot,
@@ -670,24 +672,48 @@ function configureStatefulSettingsMocks() {
     Object.assign(accountSnapshot, data);
     return accountSnapshot;
   });
-  prisma.automationJob.findUnique.mockImplementation(
-    async () => accountSnapshot.automationJob,
-  );
   prisma.digestItem.count.mockResolvedValue(2);
   prisma.digest.findFirst.mockResolvedValue({
     status: "SENT",
     sentAt: new Date("2026-02-20T09:05:00.000Z"),
     updatedAt: new Date("2026-02-20T09:05:00.000Z"),
   } as never);
-  prisma.automationJob.update.mockImplementation(async ({ data }) => {
-    Object.assign(accountSnapshot.automationJob, data);
-    return accountSnapshot.automationJob;
-  });
-  prisma.messagingChannel.findUnique.mockImplementation(async () => ({
-    ...accountSnapshot.messagingChannels[0],
-    routes: [],
-  }));
-  prisma.messagingRoute.create.mockResolvedValue({});
+  prisma.automationJob.findMany.mockImplementation(
+    async () => routines as never,
+  );
+  prisma.automationJob.count.mockImplementation(
+    async () => routines.length as never,
+  );
+  prisma.automationJob.findFirst.mockImplementation((async ({
+    where,
+  }: {
+    where: { id: string };
+  }) => {
+    const routine = routines.find((candidate) => candidate.id === where.id);
+    return routine
+      ? { ...routine, emailAccount: { timezone: accountSnapshot.timezone } }
+      : null;
+  }) as never);
+  prisma.automationJob.create.mockImplementation((async ({
+    data,
+  }: {
+    data: Omit<(typeof routines)[number], "id" | "enabled">;
+  }) => {
+    const routine = { ...data, id: `routine-${routines.length + 1}` };
+    routines.push({ ...routine, enabled: true });
+    return { id: routine.id };
+  }) as never);
+  prisma.automationJob.update.mockImplementation((async ({
+    where,
+    data,
+  }: {
+    where: { id: string };
+    data: Partial<(typeof routines)[number]>;
+  }) => {
+    const routine = routines.find((candidate) => candidate.id === where.id);
+    Object.assign(routine ?? {}, data);
+    return routine;
+  }) as never);
   prisma.knowledge.create.mockImplementation(async ({ data }) => {
     accountSnapshot.knowledge.push({
       id: `knowledge-${accountSnapshot.knowledge.length + 1}`,
@@ -750,8 +776,12 @@ function matchesExpectedChange(
   actualChange: UpdateAssistantSettingsInput["changes"][number],
   expectedChange: AssistantSettingsChangeExpectation,
 ) {
+  if (actualChange.path !== expectedChange.path) return false;
+  if ("matchesValue" in expectedChange) {
+    return expectedChange.matchesValue(actualChange.value);
+  }
+
   return (
-    actualChange.path === expectedChange.path &&
     isDeepStrictEqual(actualChange.value, expectedChange.value) &&
     (expectedChange.mode == null || actualChange.mode === expectedChange.mode)
   );

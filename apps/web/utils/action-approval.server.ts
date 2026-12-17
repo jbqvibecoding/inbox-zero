@@ -4,6 +4,7 @@ import {
   ExecutedActionStatus,
 } from "@/generated/prisma/enums";
 import groupBy from "lodash/groupBy";
+import type { Prisma } from "@/generated/prisma/client";
 import prisma from "@/utils/prisma";
 import type { Logger } from "@/utils/logger";
 import type { ParsedMessage } from "@/utils/types";
@@ -25,6 +26,15 @@ import {
 const MODULE = "action-approval";
 const ALREADY_DECIDED_MESSAGE =
   "This action is no longer waiting for approval. Refresh to see its status.";
+
+// Older items can no longer be approved, so they don't count as waiting.
+export function getPendingApprovalWhere(emailAccountId: string) {
+  return {
+    approvalStatus: ActionApprovalStatus.PENDING,
+    createdAt: { gte: getApprovalExpiryCutoff() },
+    executedRule: { emailAccountId },
+  } satisfies Prisma.ExecutedActionWhereInput;
+}
 
 export async function approvePendingAction({
   executedActionId,
