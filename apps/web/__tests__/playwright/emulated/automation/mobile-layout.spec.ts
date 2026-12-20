@@ -356,6 +356,25 @@ test("keeps Routines rows readable on phones", async ({ page }, testInfo) => {
   await capturePlaywrightCheckpoint(page, testInfo, "mobile-routines");
 });
 
+test("keeps the assistant address and Copy button on phones", async ({
+  page,
+}, testInfo) => {
+  const emailAccountId = await getEmailAccountId(page);
+  await markAutomationOnboardingViewed(page);
+  await page.goto(`/${emailAccountId}/channels`);
+  const section = page.locator("section", {
+    has: page.getByRole("heading", { name: "Email", exact: true }),
+  });
+  const address = section.getByRole("textbox");
+  await expect(address).toHaveValue(/\+ai/, { timeout: 60_000 });
+  await expectNoHorizontalOverflow(section);
+  await expectInViewportAfterScrolling(section, [
+    address,
+    section.getByRole("button", { name: "Copy", exact: true }),
+  ]);
+  await capturePlaywrightCheckpoint(page, testInfo, "mobile-assistant-email");
+});
+
 async function expectNoHorizontalOverflow(locator: Locator) {
   await expect
     .poll(() =>
