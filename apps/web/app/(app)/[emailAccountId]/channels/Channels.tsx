@@ -49,7 +49,9 @@ import {
   ItemSeparator,
   ItemTitle,
 } from "@/components/ui/item";
+import { env } from "@/env";
 import { useAccount } from "@/providers/EmailAccountProvider";
+import { useAssistantEmail } from "@/hooks/useAssistantEmail";
 import { useTeamsEnabled } from "@/hooks/useFeatureFlags";
 import { useMessagingChannels } from "@/hooks/useMessagingChannels";
 import { useRules } from "@/hooks/useRules";
@@ -217,6 +219,10 @@ export function Channels() {
         }}
       />
 
+      {env.NEXT_PUBLIC_EMAIL_SEND_ENABLED && (
+        <AssistantEmailSection emailAccountId={emailAccountId} />
+      )}
+
       <LoadingContent
         loading={isLoadingChannels || isLoadingRules || isLoadingPremium}
         error={channelsError || rulesError}
@@ -267,6 +273,45 @@ export function Channels() {
         </div>
       </LoadingContent>
     </div>
+  );
+}
+
+const ASSISTANT_EMAIL_EXAMPLES = [
+  "Forward a newsletter and write “Unsubscribe me.”",
+  "Forward an invite and write “Draft a reply saying I'm in.”",
+  "Send “What needs my reply today?”",
+];
+
+function AssistantEmailSection({ emailAccountId }: { emailAccountId: string }) {
+  const { data, isLoading, error } = useAssistantEmail(emailAccountId);
+
+  return (
+    <SectionGroup icon={<MailIcon className="size-5" />} title="Email">
+      <LoadingContent loading={isLoading} error={error}>
+        {data && (
+          <ItemCard>
+            <Item size="sm">
+              <ItemContent>
+                <ItemTitle>Email your assistant</ItemTitle>
+                <ItemDescription className="line-clamp-none">
+                  Write to this address, or forward or Cc an email to it, saying
+                  what you want done. Your assistant answers in the same thread.
+                  Replies go only to you.
+                </ItemDescription>
+              </ItemContent>
+            </Item>
+            <div className="space-y-3 px-4 pb-4">
+              <CopyInput value={data.address} />
+              <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                {ASSISTANT_EMAIL_EXAMPLES.map((example) => (
+                  <li key={example}>{example}</li>
+                ))}
+              </ul>
+            </div>
+          </ItemCard>
+        )}
+      </LoadingContent>
+    </SectionGroup>
   );
 }
 
