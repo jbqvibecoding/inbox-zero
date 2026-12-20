@@ -3,10 +3,13 @@ import prisma from "@/utils/prisma";
 import { runRules } from "@/utils/ai/choose-rule/run-rules";
 import { categorizeSender } from "@/utils/categorize/senders/categorize";
 import {
-  isFilebotEmail,
+  hasOtherRecipients,
   isFilebotNotificationMessage,
+  isFilebotRecipient,
+  isFromUserAddress,
+  isSentByUser,
 } from "@/utils/filebot/is-filebot-email";
-import { processFilingReply } from "@/utils/drive/handle-filing-reply";
+import { processAssistantEmail } from "@/utils/assistant-email/process-assistant-email";
 import { getFilableAttachments } from "@/utils/drive/filing-engine";
 import { processAttachmentsForFiling } from "@/utils/drive/process-filing-attachments";
 import { handleOutboundMessage } from "@/utils/reply-tracker/handle-outbound";
@@ -105,21 +108,47 @@ export async function processHistoryItem(
       logger.info("Skipping rules. Rule already exists.");
     }
 
-    const isForFilebot = isFilebotEmail({
-      userEmail,
-      emailToCheck: parsedMessage.headers.to,
+    const receivedAt = internalDateToDate(parsedMessage.internalDate, {
+      fallbackToNow: false,
     });
+    const isTooOld =
+      Date.now() - receivedAt.getTime() > MAX_WEBHOOK_MESSAGE_AGE_MS;
 
-    if (isForFilebot) {
-      logger.info("Processing filebot reply.");
-      return processFilingReply({
-        message: parsedMessage,
-        emailAccountId,
-        userEmail,
-        emailProvider: provider,
-        emailAccount,
-        logger,
-      });
+    if (isFilebotRecipient({ userEmail, headers: parsedMessage.headers })) {
+      if (isSentByUser({ message: parsedMessage, userEmail, provider })) {
+        // Copying the assistant on a real email still makes it a reply to track.
+        if (hasOtherRecipients({ userEmail, headers: parsedMessage.headers })) {
+          await handleOutboundMessage({
+            emailAccount,
+            message: parsedMessage,
+            provider,
+            logger,
+          });
+        }
+
+        logger.info("Processing assistant email.");
+        after(() =>
+          runWithBackgroundLoggerFlush({
+            logger,
+            task: () =>
+              processAssistantEmail({
+                message: parsedMessage,
+                isStale: isTooOld,
+                emailAccount,
+                provider,
+                logger,
+              }),
+            extra: { operation: "process-assistant-email" },
+          }),
+        );
+        return;
+      }
+
+      // Outlook also delivers the user's message to their Inbox, unsent.
+      if (isFromUserAddress({ userEmail, from: parsedMessage.headers.from })) {
+        logger.info("Skipping. Unsent copy of a message to the assistant.");
+        return;
+      }
     }
 
     const isOutbound = provider.isSentMessage(parsedMessage);
@@ -155,11 +184,22 @@ export async function processHistoryItem(
       return;
     }
 
-    // Preserve sent-message tracking and filebot replies when catching up old mail.
-    const receivedAt = internalDateToDate(parsedMessage.internalDate, {
-      fallbackToNow: false,
-    });
-    if (Date.now() - receivedAt.getTime() > MAX_WEBHOOK_MESSAGE_AGE_MS) {
+    // Outlook also delivers the assistant's messages to the user's Inbox.
+    if (
+      isFromUserAddress({ userEmail, from: parsedMessage.headers.from }) &&
+      isFilebotNotificationMessage({
+        userEmail,
+        from: parsedMessage.headers.from,
+        to: parsedMessage.headers.to,
+        replyTo: parsedMessage.headers["reply-to"],
+      })
+    ) {
+      logger.info("Skipping. Copy of an assistant message.");
+      return;
+    }
+
+    // Preserve sent-message tracking and filing replies when catching up old mail.
+    if (isTooOld) {
       logger.info("Skipping. Message too old.");
       return;
     }

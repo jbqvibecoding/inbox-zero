@@ -4,11 +4,7 @@ import { createMemoryState } from "@chat-adapter/state-memory";
 import type { TelegramRawMessage } from "@chat-adapter/telegram";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import {
-  convertToModelMessages,
-  readUIMessageStream,
-  type UIMessage,
-} from "ai";
+import { convertToModelMessages, type UIMessage } from "ai";
 import {
   Actions,
   Button,
@@ -38,6 +34,10 @@ import { getActionDisplay } from "@/utils/action-display";
 import { confirmAssistantEmailActionForAccount } from "@/utils/actions/assistant-chat-confirmation";
 import type { AssistantPendingEmailActionType } from "@/utils/actions/assistant-chat.validation";
 import { aiProcessAssistantChat } from "@/utils/ai/assistant/chat";
+import {
+  collectAssistantUiMessage,
+  getUiMessageText,
+} from "@/utils/ai/assistant/collect-assistant-ui-message";
 import { getRecentChatMemories } from "@/utils/ai/assistant/get-recent-chat-memories";
 import { getInboxStatsForChatContext } from "@/utils/ai/assistant/get-inbox-stats-for-chat-context";
 import {
@@ -1204,39 +1204,6 @@ async function replacePendingEmailConfirmationCard({
     });
     return false;
   }
-}
-
-async function collectAssistantUiMessage({
-  result,
-  originalMessages,
-  assistantMessageId,
-}: {
-  result: Awaited<ReturnType<typeof aiProcessAssistantChat>>;
-  originalMessages: UIMessage[];
-  assistantMessageId: string;
-}) {
-  const stream = result.toUIMessageStream<UIMessage>({
-    originalMessages,
-    generateMessageId: () => assistantMessageId,
-  });
-
-  let assistantMessage: UIMessage | null = null;
-  for await (const message of readUIMessageStream<UIMessage>({ stream })) {
-    if (message.role === "assistant") assistantMessage = message;
-  }
-
-  return assistantMessage;
-}
-
-function getUiMessageText(message: UIMessage): string {
-  const text = (message.parts || [])
-    .flatMap((part) =>
-      part.type === "text" && typeof part.text === "string" ? [part.text] : [],
-    )
-    .join("\n")
-    .trim();
-
-  return text || "Done.";
 }
 
 function getPendingEmailToolPart(

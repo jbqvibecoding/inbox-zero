@@ -5,6 +5,7 @@ import {
   getEmailAccount,
   getMockMessage,
 } from "@/__tests__/helpers";
+import { getMockParsedMessage } from "@/__tests__/mocks/email-provider.mock";
 import {
   ActionType,
   DraftEmailStatus,
@@ -271,6 +272,7 @@ describe("aiProcessAssistantChat", () => {
   it.each([
     ["web", 720_000],
     ["messaging", 60_000],
+    ["email", 120_000],
   ] as const)(
     "continues %s tool calls without a step cap and reserves time for a final response",
     async (responseSurface, toolBudgetMs) => {
@@ -586,6 +588,124 @@ describe("aiProcessAssistantChat", () => {
     expect(systemPrompt).toContain(
       "do not call sendEmail, replyEmail, or forwardEmail for that file",
     );
+  });
+
+  it("asks for a plain-text email reply and sends confirmations to the app on the email surface", async () => {
+    const { aiProcessAssistantChat } = await loadAssistantChatModule({
+      emailSend: true,
+    });
+
+    mockToolCallAgentStream.mockResolvedValue({
+      toUIMessageStreamResponse: vi.fn(),
+    });
+
+    await aiProcessAssistantChat({
+      messages: baseMessages,
+      emailAccountId: "email-account-id",
+      user: getEmailAccount(),
+      responseSurface: "email",
+      logger,
+    });
+
+    const systemPrompt = String(
+      mockToolCallAgentStream.mock.calls[0][0].messages[0].content,
+    );
+
+    expect(systemPrompt).toContain(
+      "Pending email cards and other confirmations are in the Inbox Zero app",
+    );
+    expect(systemPrompt).toContain(
+      "Your response is sent to the user as an email reply.",
+    );
+    expect(systemPrompt).not.toContain("Always use markdown formatting");
+    expect(systemPrompt).not.toContain("Inline email cards:");
+    expect(systemPrompt).not.toContain("Send confirmation button");
+  });
+
+  it("gives an emailed request its thread as untrusted context, without the assistant exchange", async () => {
+    const { aiProcessAssistantChat } = await loadAssistantChatModule({
+      emailSend: true,
+    });
+
+    mockToolCallAgentStream.mockResolvedValue({
+      toUIMessageStreamResponse: vi.fn(),
+    });
+
+    const newsletter = getMockParsedMessage({
+      id: "newsletter-message",
+      internalDate: "1704067200000",
+      headers: {
+        from: "Weekly News <news@example.com>",
+        to: "user@test.com",
+        subject: "This week",
+        date: "2024-01-01T00:00:00Z",
+      },
+      textPlain: "Five stories you missed this week.",
+      textHtml: undefined,
+    });
+    const assistantReply = getMockParsedMessage({
+      id: "assistant-reply",
+      internalDate: "1704067260000",
+      headers: {
+        from: "Inbox Zero Assistant <user@test.com>",
+        to: "user@test.com",
+        "reply-to": "Inbox Zero Assistant <user+ai@test.com>",
+        subject: "Re: This week",
+        date: "2024-01-01T00:01:00Z",
+      },
+      textPlain: "It is a weekly digest from Weekly News.",
+      textHtml: undefined,
+    });
+    const request = getMockParsedMessage({
+      id: "request-message",
+      internalDate: "1704067320000",
+      headers: {
+        from: "User <user@test.com>",
+        to: "user+ai@test.com",
+        subject: "Re: This week",
+        date: "2024-01-01T00:02:00Z",
+      },
+      textPlain:
+        "unsubscribe me\n\n---------- Forwarded message ---------\nFrom: Weekly News <news@example.com>\nSubject: This week\n\nFive stories you missed this week.",
+      textHtml: undefined,
+    });
+
+    await aiProcessAssistantChat({
+      messages: [
+        { role: "user", content: "what is this?" },
+        {
+          role: "assistant",
+          content: "It is a weekly digest from Weekly News.",
+        },
+        { role: "user", content: "unsubscribe me" },
+      ],
+      emailAccountId: "email-account-id",
+      user: getEmailAccount(),
+      responseSurface: "email",
+      emailRequest: {
+        message: request,
+        threadMessages: [request, assistantReply, newsletter],
+      },
+      logger,
+    });
+
+    const messages = mockToolCallAgentStream.mock.calls[0][0].messages;
+    const emailContext = String(messages.at(-2).content);
+
+    expect(messages.at(-1)).toEqual({
+      role: "user",
+      content: "unsubscribe me",
+    });
+    expect(emailContext).toContain("Request message ID: request-message.");
+    expect(emailContext).toContain("never reply to it");
+    expect(emailContext).toMatch(
+      /<request_email>[\s\S]*Forwarded message[\s\S]*<\/request_email>/,
+    );
+    expect(emailContext).toMatch(
+      /<thread_emails>\nMessage ID: newsletter-message\n<email>[\s\S]*Five stories you missed[\s\S]*<\/thread_emails>/,
+    );
+    expect(emailContext).not.toContain("assistant-reply");
+    expect(emailContext).not.toContain("weekly digest");
   });
 
   it("guides rule recommendations through existing rules and inbox evidence", async () => {

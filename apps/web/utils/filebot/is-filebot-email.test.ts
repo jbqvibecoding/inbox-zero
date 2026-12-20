@@ -1,9 +1,13 @@
 import { describe, it, expect } from "vitest";
+import { getMockParsedMessage } from "@/__tests__/mocks/email-provider.mock";
 import {
   isFilebotEmail,
   getFilebotEmail,
+  hasOtherRecipients,
   isFilebotNotificationMessage,
   isFilebotConversationMessage,
+  isFilebotRecipient,
+  isSentByUser,
 } from "./is-filebot-email";
 
 describe("isFilebotEmail", () => {
@@ -104,6 +108,84 @@ describe("isFilebotEmail", () => {
     expected,
   }) => {
     expect(isFilebotEmail({ userEmail, emailToCheck })).toBe(expected);
+  });
+});
+
+describe("assistant recipients", () => {
+  const userEmail = "john@example.com";
+
+  it.each([
+    { name: "To", headers: { to: "john+ai@example.com" }, expected: true },
+    {
+      name: "Cc",
+      headers: { to: "alice@example.com", cc: "John <john+ai@example.com>" },
+      expected: true,
+    },
+    {
+      name: "Bcc",
+      headers: { to: "john@example.com", bcc: "john+ai@example.com" },
+      expected: true,
+    },
+    {
+      name: "no field",
+      headers: { to: "alice@example.com", cc: "bob@example.com" },
+      expected: false,
+    },
+  ])("finds the assistant in $name: $expected", ({ headers, expected }) => {
+    expect(isFilebotRecipient({ userEmail, headers })).toBe(expected);
+  });
+
+  it.each([
+    {
+      name: "only the assistant and the user",
+      headers: { to: "john+ai@example.com", cc: "John <John@example.com>" },
+      expected: false,
+    },
+    {
+      name: "a colleague in Cc",
+      headers: { to: "john+ai@example.com", cc: "alice@example.com" },
+      expected: true,
+    },
+    {
+      name: "a colleague in To with the assistant in Bcc",
+      headers: { to: "alice@example.com", bcc: "john+ai@example.com" },
+      expected: true,
+    },
+  ])("reports other recipients for $name: $expected", ({
+    headers,
+    expected,
+  }) => {
+    expect(hasOtherRecipients({ userEmail, headers })).toBe(expected);
+  });
+});
+
+describe("isSentByUser", () => {
+  const userEmail = "john@example.com";
+
+  it.each([
+    { from: "John <John@example.com>", sent: true, expected: true },
+    { from: "John <john@example.com>", sent: false, expected: false },
+    { from: "John <john@evil.com>", sent: true, expected: false },
+  ])("returns $expected for $from with sent=$sent", ({
+    from,
+    sent,
+    expected,
+  }) => {
+    const message = getMockParsedMessage({
+      headers: {
+        from,
+        to: "john+ai@example.com",
+        subject: "Help",
+        date: "2024-01-01",
+      },
+    });
+    expect(
+      isSentByUser({
+        message,
+        userEmail,
+        provider: { isSentMessage: () => sent },
+      }),
+    ).toBe(expected);
   });
 });
 
@@ -235,6 +317,25 @@ describe("isFilebotConversationMessage", () => {
         subject: "Re: Your receipt",
       },
       expected: true,
+    },
+    {
+      name: "request with the assistant in Bcc",
+      headers: {
+        from: "John <john@example.com>",
+        to: "john@example.com",
+        bcc: "john+ai@example.com",
+        subject: "Remind me tomorrow",
+      },
+      expected: true,
+    },
+    {
+      name: "real email that also goes to the assistant",
+      headers: {
+        from: "John <john@example.com>",
+        to: "alice@example.com, john+ai@example.com",
+        subject: "Lunch on Tuesday?",
+      },
+      expected: false,
     },
     {
       name: "ordinary reply to someone else",

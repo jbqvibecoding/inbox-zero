@@ -406,6 +406,16 @@ describe("processFilingReply", () => {
     );
   });
 
+  it("leaves a thread without filings to the caller", async () => {
+    prisma.documentFiling.findFirst.mockResolvedValue(null);
+    const params = getReplyParams();
+
+    await expect(processFilingReply(params)).resolves.toBe(false);
+
+    expect(aiParseFilingReply).not.toHaveBeenCalled();
+    expect(params.emailProvider.replyToEmail).not.toHaveBeenCalled();
+  });
+
   it("falls back to the source message when the provider message ID changed", async () => {
     const filings = getFilingBatch();
     prisma.documentFiling.findFirst
@@ -458,9 +468,6 @@ function getReplyParams() {
     },
   });
   const emailProvider = createMockEmailProvider({
-    getThreadMessages: vi
-      .fn()
-      .mockResolvedValue([sourceMessage, notificationMessage, message]),
     isSentMessage: vi.fn().mockReturnValue(true),
   });
 
@@ -468,6 +475,7 @@ function getReplyParams() {
     emailAccountId,
     userEmail,
     message,
+    threadMessages: [sourceMessage, notificationMessage, message],
     emailProvider,
     emailAccount: getEmailAccount({ id: emailAccountId }),
     logger,

@@ -23,9 +23,10 @@ import { categorizeSender } from "@/utils/categorize/senders/categorize";
 import { sendOtpPushNotification } from "@/utils/otp-push";
 import { runRules } from "@/utils/ai/choose-rule/run-rules";
 import { sendMobilePushNotification } from "@/utils/mobile-push";
-import { processFilingReply } from "@/utils/drive/handle-filing-reply";
+import { processAssistantEmail } from "@/utils/assistant-email/process-assistant-email";
 import { getFilebotEmail } from "@/utils/filebot/is-filebot-email";
 import { SafeError } from "@/utils/error";
+import type { ParsedMessageHeaders } from "@/utils/types";
 
 vi.mock("@/utils/prisma", () => ({
   default: {
@@ -59,8 +60,8 @@ vi.mock("@/utils/drive/filing-engine", () => ({
 vi.mock("@/utils/drive/process-filing-attachments", () => ({
   processAttachmentsForFiling: vi.fn().mockResolvedValue(undefined),
 }));
-vi.mock("@/utils/drive/handle-filing-reply", () => ({
-  processFilingReply: vi.fn(),
+vi.mock("@/utils/assistant-email/process-assistant-email", () => ({
+  processAssistantEmail: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("@/utils/otp-push", () => ({
@@ -139,20 +140,6 @@ describe("Provider Edge Cases", () => {
     }
   });
 
-  it("still handles old filebot replies", async () => {
-    const message = getMockParsedMessage({
-      internalDate: String(Date.now() - 48 * 60 * 60 * 1000),
-    });
-    message.headers.to = getFilebotEmail({
-      userEmail: baseOptions.emailAccount.email,
-    });
-    await processHistoryItem(
-      { messageId: message.id, message },
-      { ...baseOptions, provider: createMockEmailProvider() },
-    );
-    expect(processFilingReply).toHaveBeenCalled();
-  });
-
   it("still handles old sent messages", async () => {
     const message = getMockParsedMessage({
       internalDate: String(Date.now() - 48 * 60 * 60 * 1000),
@@ -165,6 +152,135 @@ describe("Provider Edge Cases", () => {
       { ...baseOptions, provider },
     );
     expect(handleOutboundMessage).toHaveBeenCalled();
+  });
+
+  describe("Mail to the assistant address", () => {
+    const userEmail = baseOptions.emailAccount.email;
+    const assistantAddress = getFilebotEmail({ userEmail });
+
+    beforeEach(() => {
+      vi.mocked(prisma.executedRule.findFirst).mockResolvedValue(null);
+      vi.mocked(runRules).mockResolvedValue([]);
+    });
+
+    function getMessage({
+      age = 60_000,
+      ...headers
+    }: Partial<ParsedMessageHeaders> & { age?: number } = {}) {
+      return getMockParsedMessage({
+        internalDate: String(Date.now() - age),
+        headers: {
+          from: `User <${userEmail}>`,
+          to: assistantAddress,
+          subject: "What's on my calendar tomorrow?",
+          date: new Date().toISOString(),
+          ...headers,
+        },
+      });
+    }
+
+    async function processMessage(
+      message: ReturnType<typeof getMessage>,
+      { sent }: { sent: boolean },
+    ) {
+      const provider = createMockEmailProvider({
+        isSentMessage: vi.fn().mockReturnValue(sent),
+      });
+      await processHistoryItem(
+        { messageId: message.id, message },
+        {
+          ...baseOptions,
+          provider,
+          hasAutomationRules: true,
+          hasAiAccess: true,
+        },
+      );
+      return provider;
+    }
+
+    it.each([
+      ["To", { to: assistantAddress }],
+      ["Cc", { to: userEmail, cc: assistantAddress }],
+      ["Bcc", { to: userEmail, bcc: assistantAddress }],
+    ])("hands the user's request in %s to the assistant", async (_field, headers) => {
+      const message = getMessage(headers);
+      const provider = await processMessage(message, { sent: true });
+
+      expect(processAssistantEmail).toHaveBeenCalledExactlyOnceWith({
+        message,
+        isStale: false,
+        emailAccount: baseOptions.emailAccount,
+        provider,
+        logger,
+      });
+      expect(handleOutboundMessage).not.toHaveBeenCalled();
+      expect(runRules).not.toHaveBeenCalled();
+    });
+
+    it("marks old requests as stale instead of dropping them", async () => {
+      const message = getMessage({ age: 48 * 60 * 60 * 1000 });
+      await processMessage(message, { sent: true });
+
+      expect(processAssistantEmail).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ message, isStale: true }),
+      );
+    });
+
+    it("still tracks a real email that copies the assistant", async () => {
+      const message = getMessage({
+        to: "colleague@example.com",
+        cc: assistantAddress,
+      });
+      const provider = await processMessage(message, { sent: true });
+
+      expect(handleOutboundMessage).toHaveBeenCalledExactlyOnceWith({
+        emailAccount: baseOptions.emailAccount,
+        message,
+        provider,
+        logger,
+      });
+      expect(processAssistantEmail).toHaveBeenCalledOnce();
+    });
+
+    it("runs rules on mail someone else sends to the address", async () => {
+      const message = getMessage({ from: "Alex <alex@example.com>" });
+      await processMessage(message, { sent: false });
+
+      expect(processAssistantEmail).not.toHaveBeenCalled();
+      expect(runRules).toHaveBeenCalledOnce();
+    });
+
+    it("ignores an unsent copy from the user's address", async () => {
+      const message = getMessage();
+      await processMessage(message, { sent: false });
+
+      expect(processAssistantEmail).not.toHaveBeenCalled();
+      expect(runRules).not.toHaveBeenCalled();
+    });
+
+    it("does not run rules on the inbox copy of an assistant reply", async () => {
+      const message = getMessage({
+        from: `Inbox Zero Assistant <${userEmail}>`,
+        to: userEmail,
+        "reply-to": `Inbox Zero Assistant <${assistantAddress}>`,
+        subject: "Re: What's on my calendar tomorrow?",
+      });
+      await processMessage(message, { sent: false });
+
+      expect(processAssistantEmail).not.toHaveBeenCalled();
+      expect(runRules).not.toHaveBeenCalled();
+    });
+
+    it("runs rules when an outside sender sets the assistant as Reply-To", async () => {
+      const message = getMessage({
+        from: "Inbox Zero Assistant <alex@example.com>",
+        to: userEmail,
+        "reply-to": assistantAddress,
+      });
+      await processMessage(message, { sent: false });
+
+      expect(runRules).toHaveBeenCalledOnce();
+    });
   });
 
   describe("To Reply arrival alerts", () => {

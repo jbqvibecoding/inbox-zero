@@ -5,6 +5,8 @@ import {
   extractNameFromEmail,
   formatEmailWithName,
 } from "@/utils/email";
+import type { EmailProvider } from "@/utils/email/types";
+import type { ParsedMessage, ParsedMessageHeaders } from "@/utils/types";
 
 // In prod: hello+ai@example.com
 // In dev: hello+ai-test@example.com
@@ -14,6 +16,8 @@ const FILEBOT_DISPLAY_NAME = "Inbox Zero Assistant";
 // because some providers drop the Reply-To and From display name on replies.
 const FILEBOT_NOTIFICATION_SUBJECT =
   /^(?:re:\s*)*(?:✓ Filed |📄 Where should I file |📄 Filing update for )/i;
+
+type RecipientHeaders = Pick<ParsedMessageHeaders, "to" | "cc" | "bcc">;
 
 /**
  * Check if any recipient in the email is a filebot reply address.
@@ -45,6 +49,69 @@ export function isFilebotEmail({
   }
 
   return false;
+}
+
+export function isFilebotRecipient({
+  userEmail,
+  headers,
+}: {
+  userEmail: string;
+  headers: RecipientHeaders;
+}): boolean {
+  return [headers.to, headers.cc, headers.bcc].some(
+    (emailToCheck) =>
+      !!emailToCheck && isFilebotEmail({ userEmail, emailToCheck }),
+  );
+}
+
+/**
+ * A message that copies the assistant but also went to someone else is a real
+ * email as well as a request.
+ */
+export function hasOtherRecipients({
+  userEmail,
+  headers,
+}: {
+  userEmail: string;
+  headers: RecipientHeaders;
+}): boolean {
+  const normalizedUserEmail = userEmail.toLowerCase();
+  return [headers.to, headers.cc, headers.bcc]
+    .flatMap((value) => (value ? extractEmailAddresses(value) : []))
+    .some(
+      (email) =>
+        email.toLowerCase() !== normalizedUserEmail &&
+        !isFilebotEmail({ userEmail, emailToCheck: email }),
+    );
+}
+
+export function isFromUserAddress({
+  userEmail,
+  from,
+}: {
+  userEmail: string;
+  from: string;
+}): boolean {
+  return extractEmailAddress(from)?.toLowerCase() === userEmail.toLowerCase();
+}
+
+/**
+ * The From header alone can be spoofed; the SENT label shows the message really
+ * left the user's own mailbox.
+ */
+export function isSentByUser({
+  message,
+  userEmail,
+  provider,
+}: {
+  message: ParsedMessage;
+  userEmail: string;
+  provider: Pick<EmailProvider, "isSentMessage">;
+}): boolean {
+  return (
+    isFromUserAddress({ userEmail, from: message.headers.from }) &&
+    provider.isSentMessage(message)
+  );
 }
 
 /**
@@ -124,15 +191,15 @@ export function isFilebotConversationMessage({
 }: {
   userEmail: string;
   message: {
-    headers: {
+    headers: RecipientHeaders & {
       from: string;
-      to: string;
       subject?: string;
       "reply-to"?: string;
     };
   };
 }): boolean {
-  const { from, to, subject } = message.headers;
+  const { headers } = message;
+  const { from, to, subject } = headers;
 
   if (
     isFilebotNotificationMessage({
@@ -150,7 +217,9 @@ export function isFilebotConversationMessage({
     return false;
   }
 
-  if (isFilebotEmail({ userEmail, emailToCheck: to })) return true;
+  if (isFilebotRecipient({ userEmail, headers })) {
+    return !hasOtherRecipients({ userEmail, headers });
+  }
 
   const isSelfAddressed = extractEmailAddresses(to).some(
     (email) => email.toLowerCase() === normalizedUserEmail,

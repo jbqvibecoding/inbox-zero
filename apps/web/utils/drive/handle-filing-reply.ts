@@ -4,7 +4,6 @@ import type { EmailProvider } from "@/utils/email/types";
 import type { Logger } from "@/utils/logger";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { DriveConnection } from "@/generated/prisma/client";
-import { extractEmailAddress } from "@/utils/email";
 import { createDriveProviderWithRefresh } from "@/utils/drive/provider";
 import {
   createAndSaveFilingFolder,
@@ -18,6 +17,7 @@ import {
 import {
   getFilebotFrom,
   getFilebotReplyTo,
+  isSentByUser,
 } from "@/utils/filebot/is-filebot-email";
 import { emailToContentForAI } from "@/utils/ai/content-sanitizer";
 import { escapeHtml } from "@/utils/string";
@@ -28,6 +28,7 @@ interface ProcessFilingReplyArgs {
   emailProvider: EmailProvider;
   logger: Logger;
   message: ParsedMessage;
+  threadMessages: ParsedMessage[];
   userEmail: string;
 }
 
@@ -38,38 +39,41 @@ const FILING_ACTION_FAILURE_REPLY =
  * Process a reply to a filebot notification email.
  * Uses the In-Reply-To header to find which notification was replied to,
  * then looks up the filing by notificationMessageId.
+ * Returns false only when the thread has no filings, so the caller can hand
+ * the message to the assistant instead.
  */
 export async function processFilingReply({
   emailAccountId,
   userEmail,
   message,
+  threadMessages,
   emailProvider,
   emailAccount,
   logger,
-}: ProcessFilingReplyArgs): Promise<void> {
+}: ProcessFilingReplyArgs): Promise<boolean> {
   logger = logger.with({
     action: "processFilingReply",
     messageId: message.id,
   });
 
-  if (!verifyUserSentEmail({ message, userEmail, provider: emailProvider })) {
+  if (!isSentByUser({ message, userEmail, provider: emailProvider })) {
     logger.error("Unauthorized filing reply attempt", {
       from: message.headers.from,
     });
-    return;
+    return true;
   }
 
   const filings = await findFilingsFromThread({
     message,
-    emailProvider,
+    threadMessages,
     emailAccountId,
   });
 
   if (filings.length === 0) {
-    logger.error("Filings not found for thread", {
+    logger.info("Filings not found for thread", {
       threadId: message.threadId,
     });
-    return;
+    return false;
   }
 
   const replyContent = emailToContentForAI(message, {
@@ -77,7 +81,7 @@ export async function processFilingReply({
   }).trim();
 
   if (!replyContent) {
-    return;
+    return true;
   }
 
   const messages: { role: "user" | "assistant"; content: string }[] = [
@@ -151,25 +155,8 @@ export async function processFilingReply({
       from: filebotFrom,
     });
   }
-}
 
-function verifyUserSentEmail({
-  message,
-  userEmail,
-  provider,
-}: {
-  message: ParsedMessage;
-  userEmail: string;
-  provider: EmailProvider;
-}): boolean {
-  const fromMatch =
-    extractEmailAddress(message.headers.from)?.toLowerCase() ===
-    userEmail.toLowerCase();
-
-  // Check the SENT label to prevent spoofed From: header attacks
-  const hasSentLabel = provider.isSentMessage(message);
-
-  return fromMatch && hasSentLabel;
+  return true;
 }
 
 async function handleApprove(filingId: string): Promise<void> {
@@ -345,17 +332,14 @@ async function handleMove({
 
 async function findFilingsFromThread({
   message,
-  emailProvider,
+  threadMessages,
   emailAccountId,
 }: {
   message: ParsedMessage;
-  emailProvider: EmailProvider;
+  threadMessages: ParsedMessage[];
   emailAccountId: string;
 }) {
-  const threadMessages = await emailProvider.getThreadMessages(
-    message.threadId,
-  );
-  if (!threadMessages?.length) return [];
+  if (!threadMessages.length) return [];
 
   const anchor = await findNotificationAnchor({
     emailAccountId,
