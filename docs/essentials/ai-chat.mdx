@@ -37,6 +37,25 @@ The assistant can also read supported attachments already present on an email, i
 
 Use the history menu in the Chat header to reopen, rename, or delete a previous conversation. Chats you haven't renamed are listed as "Chat from" followed by the date and time they started. Start a new chat when you want a clean conversation context.
 
+## Suggestions
+
+A new chat shows up to three things the assistant noticed under **Things I noticed**, each with one button:
+
+- **A rule you keep correcting**: you removed a rule's label from 3 or more emails in the last two weeks. **Fix with chat** asks the assistant to change the rule so it stops matching emails like those. Removing a label from many emails at once doesn't count.
+- **An approval you always give**: you approved the same [Ask me first](/essentials/email-ai-personal-assistant#ask-me-first) action 5 times in a row. **Stop asking** lets that action run without waiting for you.
+- **A task you repeat**: something you did at least 3 times in the emails you sent, such as forwarding invoices to your accountant. **Set it up** sends the request to the chat as your own message.
+- **Emails waiting on a reply**: [follow-up reminders](/essentials/assistant-settings#follow-up-reminders) are off and 2 or more emails you sent have had no reply for 3 days. **Turn on** enables them. Shown only where follow-up reminders are available.
+- **Senders you rarely read**: you rarely open emails from 3 or more senders. **Review** opens [Bulk Unsubscribe](/essentials/bulk-email-unsubscriber) with them selected.
+- **A morning briefing**: you haven't set up any [routines](/essentials/routines). **Set up** opens the morning briefing template.
+
+Select **Not now** (the X) to hide a card. It comes back only with new evidence: 3 more corrections, 5 more approvals in a row, or 2 more emails without a reply. Rarely read senders come back after 30 days. A repeated task you set up or dismissed isn't suggested again for 90 days, and the morning briefing doesn't come back.
+
+### Repeated tasks
+
+Once a week, for accounts with AI access that used Chat in the last 30 days, the assistant reads up to 100 emails you sent in the last 30 days and looks for tasks you repeat. It skips emails you sent to your [assistant address](/essentials/email-your-assistant) and tasks an existing rule already handles. A suggestion must point to at least 3 of your sent emails and can only name addresses you sent those emails to. Each week's look replaces the suggestions you haven't acted on.
+
+**Set it up** works the same as typing the request yourself. The assistant creates a simple rule right away, such as one that forwards to a fixed address, and asks you to confirm first when the AI would choose an email's content or recipients. You can change or delete the rule afterwards in chat or on the **Assistant** page.
+
 ## Connected Channels
 
 You can also chat with the assistant from a connected Slack, Microsoft Teams, or Telegram account. Connect and configure these apps on the **Channels** page. See [Slack Integration](/essentials/slack-integration) and [Telegram Integration](/essentials/telegram-integration) for setup details.
