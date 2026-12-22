@@ -16,26 +16,28 @@ import { KnowledgeBase } from "@/app/(app)/[emailAccountId]/assistant/knowledge/
 import { DraftDocsSites } from "@/app/(app)/[emailAccountId]/assistant/knowledge/DraftDocsSites";
 
 export function DraftKnowledgeSetting() {
+  return (
+    <SettingCard
+      title="Draft knowledge base"
+      description="Information the assistant uses when writing replies."
+      right={<ManageDraftKnowledgeButton />}
+    />
+  );
+}
+
+export function ManageDraftKnowledgeButton() {
   const { enabled, loading } = useDraftReplies();
 
   const isEnabled = !loading && enabled;
 
   const kb = <KnowledgeDialog enabled={isEnabled} />;
 
+  if (isEnabled) return kb;
+
   return (
-    <SettingCard
-      title="Draft knowledge base"
-      description="Information the assistant uses when writing replies."
-      right={
-        isEnabled ? (
-          kb
-        ) : (
-          <Tooltip content="Enable draft replies to edit the knowledge base">
-            <span>{kb}</span>
-          </Tooltip>
-        )
-      }
-    />
+    <Tooltip content="Enable draft replies to edit the knowledge base">
+      <span>{kb}</span>
+    </Tooltip>
   );
 }
 

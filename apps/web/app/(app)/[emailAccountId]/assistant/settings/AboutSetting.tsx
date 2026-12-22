@@ -14,32 +14,42 @@ import {
 import { AboutSection } from "@/app/(app)/[emailAccountId]/settings/AboutSectionForm";
 
 export function AboutSetting() {
-  const [open, setOpen] = useState(false);
-
   return (
     <SettingCard
       title="Personal instructions"
       description="Tell the AI about yourself and how you'd like it to handle your emails."
       right={
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button variant="outline" size="sm">
-              Edit
-            </Button>
-          </DialogTrigger>
-          <DialogContent className="max-w-2xl">
-            <DialogHeader>
-              <DialogTitle>Personal instructions</DialogTitle>
-              <DialogDescription>
-                Tell the AI about yourself and how you'd like it to handle your
-                emails.
-              </DialogDescription>
-            </DialogHeader>
-
-            <AboutSection onSuccess={() => setOpen(false)} />
-          </DialogContent>
-        </Dialog>
+        <PersonalInstructionsDialog>
+          <Button variant="outline" size="sm">
+            Edit
+          </Button>
+        </PersonalInstructionsDialog>
       }
     />
+  );
+}
+
+export function PersonalInstructionsDialog({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>{children}</DialogTrigger>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Personal instructions</DialogTitle>
+          <DialogDescription>
+            Tell the AI about yourself and how you'd like it to handle your
+            emails.
+          </DialogDescription>
+        </DialogHeader>
+
+        <AboutSection onSuccess={() => setOpen(false)} />
+      </DialogContent>
+    </Dialog>
   );
 }

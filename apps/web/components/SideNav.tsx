@@ -28,6 +28,7 @@ import {
   SendIcon,
   SmartphoneIcon,
   SparklesIcon,
+  UserRoundIcon,
   Users2Icon,
   ZapIcon,
 } from "lucide-react";
@@ -111,6 +112,11 @@ export const useNavigation = () => {
         name: "Channels",
         href: prefixPath(currentEmailAccountId, "/channels"),
         icon: MessagesSquareIcon,
+      },
+      {
+        name: "About you",
+        href: prefixPath(currentEmailAccountId, "/about-you"),
+        icon: UserRoundIcon,
       },
       ...(showMeetingRecorder
         ? [

@@ -53,7 +53,7 @@ export function WritingStyleSetting() {
   );
 }
 
-function WritingStyleDialog({
+export function WritingStyleDialog({
   children,
   currentWritingStyle,
 }: {
