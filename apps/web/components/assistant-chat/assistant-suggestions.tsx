@@ -130,7 +130,10 @@ function SuggestionCard({
       <ItemMedia variant="icon">
         <Icon />
       </ItemMedia>
-      <ItemContent className="min-w-0">
+      {/* The 16rem base moves the buttons to their own row on narrow cards,
+          such as on phones or in the chat side panel. Rule names and email
+          addresses can be long unbroken words. */}
+      <ItemContent className="min-w-0 flex-[1_1_16rem] [overflow-wrap:anywhere]">
         <ItemTitle>{title}</ItemTitle>
         <ItemDescription className="line-clamp-none">
           {description}
