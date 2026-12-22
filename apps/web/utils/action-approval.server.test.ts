@@ -248,6 +248,7 @@ describe("getStopAskingSuggestions", () => {
         rule: { id: "rule-1", name: "Receipts" },
       },
     ] as never);
+    prisma.assistantSuggestionDismissal.findMany.mockResolvedValue([]);
   });
 
   it("suggests it after the user approved every recent request since the rule's actions changed", async () => {
@@ -266,7 +267,6 @@ describe("getStopAskingSuggestions", () => {
         ruleId: "rule-1",
         ruleName: "Receipts",
         actionType: ActionType.FORWARD,
-        since: actionAddedLater,
       },
     ]);
     expect(prisma.executedAction.findMany).toHaveBeenCalledWith(
@@ -278,6 +278,35 @@ describe("getStopAskingSuggestions", () => {
         }),
         orderBy: { approvalDecidedAt: "desc" },
         take: STOP_ASKING_STREAK,
+      }),
+    );
+  });
+
+  it("starts a new streak when the user said Not now", async () => {
+    const dismissedAt = new Date("2026-12-05T09:00:00.000Z");
+    prisma.assistantSuggestionDismissal.findMany.mockResolvedValue([
+      { key: "stop-asking:rule-1:FORWARD", dismissedAt },
+    ] as never);
+    prisma.executedAction.findMany.mockResolvedValue(
+      decisions(
+        new Array(STOP_ASKING_STREAK).fill(ActionApprovalStatus.APPROVED),
+      ),
+    );
+
+    await getStopAskingSuggestions({ emailAccountId: emailAccount.id });
+
+    expect(prisma.assistantSuggestionDismissal.findMany).toHaveBeenCalledWith({
+      where: {
+        emailAccountId: emailAccount.id,
+        key: { in: ["stop-asking:rule-1:FORWARD"] },
+      },
+      select: { key: true, dismissedAt: true },
+    });
+    expect(prisma.executedAction.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          approvalDecidedAt: { gte: dismissedAt },
+        }),
       }),
     );
   });

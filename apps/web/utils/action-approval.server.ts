@@ -16,6 +16,7 @@ import { executeActionItem } from "@/utils/ai/choose-rule/execute";
 import { persistExecutedActionOutcome } from "@/utils/ai/executed-action-outcome";
 import { isThreadNotFoundError } from "@/utils/email/thread-not-found";
 import { internalDateToDate } from "@/utils/date";
+import { getSuggestionDismissalKey } from "@/utils/assistant-suggestions/dismissals";
 import {
   type ApprovalOutcome,
   getApprovalExpiryCutoff,
@@ -147,17 +148,16 @@ export async function rejectPendingAction({
   });
 }
 
-export type StopAskingSuggestion = {
+type StopAskingSuggestion = {
   ruleId: string;
   ruleName: string;
   actionType: ActionType;
-  // When the rule's actions last changed; the streak counts from here.
-  since: Date;
 };
 
 // Suggests letting a rule's action run without asking once the user approved
 // it STOP_ASKING_STREAK times in a row. Saving a rule recreates its actions,
 // so an edit starts a new streak: approvals of the old action don't count.
+// "Not now" on the suggestion starts a new streak too.
 export async function getStopAskingSuggestions({
   emailAccountId,
   ruleId,
@@ -173,17 +173,32 @@ export async function getStopAskingSuggestions({
       rule: { select: { id: true, name: true } },
     },
   });
+  if (!actions.length) return [];
+
+  const actionsByKey = groupBy(actions, (action) =>
+    getSuggestionDismissalKey({
+      type: "stop-asking",
+      ruleId: action.rule.id,
+      actionType: action.type,
+    }),
+  );
+  const dismissals = await prisma.assistantSuggestionDismissal.findMany({
+    where: { emailAccountId, key: { in: Object.keys(actionsByKey) } },
+    select: { key: true, dismissedAt: true },
+  });
+  const dismissedAt = new Map(
+    dismissals.map((dismissal) => [dismissal.key, dismissal.dismissedAt]),
+  );
 
   const suggestions = await Promise.all(
-    Object.values(
-      groupBy(actions, (action) => `${action.rule.id}:${action.type}`),
-    ).map(async ([first, ...rest]) => {
+    Object.entries(actionsByKey).map(async ([key, [first, ...rest]]) => {
       if (!first) return null;
 
       const since = new Date(
         Math.max(
           first.updatedAt.getTime(),
           ...rest.map((action) => action.updatedAt.getTime()),
+          dismissedAt.get(key)?.getTime() ?? 0,
         ),
       );
       const decisions = await prisma.executedAction.findMany({
@@ -212,7 +227,6 @@ export async function getStopAskingSuggestions({
         ruleId: first.rule.id,
         ruleName: first.rule.name,
         actionType: first.type,
-        since,
       };
     }),
   );

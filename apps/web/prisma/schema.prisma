@@ -275,6 +275,7 @@ model EmailAccount {
   apiKeys                ApiKey[]
   classificationFeedback ClassificationFeedback[]
   mailSplits             MailSplit[]
+  suggestionDismissals   AssistantSuggestionDismissal[]
 
   @@index([userId])
   @@index([lastSummaryEmailAt])
@@ -1530,6 +1531,19 @@ model ChatMemory {
   emailAccount   EmailAccount @relation(fields: [emailAccountId], references: [id], onDelete: Cascade)
 
   @@index([emailAccountId])
+}
+
+// A suggestion the user set aside with "Not now". The suggestion's detector
+// decides when new evidence brings it back.
+model AssistantSuggestionDismissal {
+  id          String   @id @default(cuid())
+  dismissedAt DateTime @default(now())
+  key         String
+
+  emailAccountId String
+  emailAccount   EmailAccount @relation(fields: [emailAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([emailAccountId, key])
 }
 
 model CalendarConnection {

@@ -4,7 +4,6 @@ import { useMemo } from "react";
 import { useAction } from "next-safe-action/hooks";
 import { formatDistanceToNow } from "date-fns";
 import { ShieldCheckIcon } from "lucide-react";
-import { useLocalStorage } from "usehooks-ts";
 import type { GetApprovalsResponse } from "@/app/api/user/approvals/route";
 import type { GetStopAskingSuggestionsResponse } from "@/app/api/user/approvals/suggestions/route";
 import { LoadingContent } from "@/components/LoadingContent";
@@ -28,6 +27,7 @@ import {
   rejectActionAction,
   stopAskingForApprovalAction,
 } from "@/utils/actions/action-approval";
+import { dismissAssistantSuggestionAction } from "@/utils/actions/assistant-suggestions";
 import {
   APPROVAL_DECISION_MESSAGES,
   APPROVAL_EXPIRY_DAYS,
@@ -94,42 +94,23 @@ export function Approvals() {
 
 function StopAskingSuggestions() {
   const { data, mutate } = useStopAskingSuggestions();
-  // Hidden until the rule's actions change, which starts a new streak.
-  const [hidden, setHidden] = useLocalStorage<Record<string, number>>(
-    "approvals-stop-asking-hidden",
-    {},
-    { initializeWithValue: false },
-  );
+  if (!data?.suggestions.length) return null;
 
-  const suggestions = (data?.suggestions ?? []).filter(
-    (suggestion) =>
-      hidden[getSuggestionKey(suggestion)] !== getSuggestionSince(suggestion),
-  );
-  if (!suggestions.length) return null;
-
-  return suggestions.map((suggestion) => (
+  return data.suggestions.map((suggestion) => (
     <StopAskingSuggestionCard
-      key={getSuggestionKey(suggestion)}
+      key={`${suggestion.ruleId}:${suggestion.actionType}`}
       suggestion={suggestion}
-      onStopped={() => mutate()}
-      onHide={() =>
-        setHidden({
-          ...hidden,
-          [getSuggestionKey(suggestion)]: getSuggestionSince(suggestion),
-        })
-      }
+      onChanged={() => mutate()}
     />
   ));
 }
 
 function StopAskingSuggestionCard({
   suggestion,
-  onStopped,
-  onHide,
+  onChanged,
 }: {
   suggestion: StopAskingSuggestion;
-  onStopped: () => void;
-  onHide: () => void;
+  onChanged: () => void;
 }) {
   const { emailAccountId } = useAccount();
   const actionLabel = ACTION_TYPE_LABELS[suggestion.actionType];
@@ -141,8 +122,18 @@ function StopAskingSuggestionCard({
         toastSuccess({
           description: `${actionLabel} in ${suggestion.ruleName} will run without asking.`,
         });
-        onStopped();
+        onChanged();
       },
+      onError: (error) => {
+        toastError({ description: getActionErrorMessage(error.error) });
+      },
+    },
+  );
+  // Asks again after another streak of approvals.
+  const { execute: dismiss, isExecuting: isDismissing } = useAction(
+    dismissAssistantSuggestionAction.bind(null, emailAccountId),
+    {
+      onSuccess: () => onChanged(),
       onError: (error) => {
         toastError({ description: getActionErrorMessage(error.error) });
       },
@@ -161,6 +152,7 @@ function StopAskingSuggestionCard({
           <Button
             size="sm"
             loading={isExecuting}
+            disabled={isDismissing}
             onClick={() =>
               execute({
                 ruleId: suggestion.ruleId,
@@ -173,8 +165,15 @@ function StopAskingSuggestionCard({
           <Button
             size="sm"
             variant="ghost"
+            loading={isDismissing}
             disabled={isExecuting}
-            onClick={onHide}
+            onClick={() =>
+              dismiss({
+                type: "stop-asking",
+                ruleId: suggestion.ruleId,
+                actionType: suggestion.actionType,
+              })
+            }
           >
             Not now
           </Button>
@@ -310,12 +309,4 @@ function showApprovalDecision(decision: ApprovalDecision) {
   if (tone === "success") toastSuccess({ title, description });
   else if (tone === "error") toastError({ title, description });
   else toastInfo({ title, description });
-}
-
-function getSuggestionKey(suggestion: StopAskingSuggestion) {
-  return `${suggestion.ruleId}:${suggestion.actionType}`;
-}
-
-function getSuggestionSince(suggestion: StopAskingSuggestion) {
-  return new Date(suggestion.since).getTime();
 }
