@@ -83,6 +83,7 @@ import { useProductAnalytics } from "@/hooks/useProductAnalytics";
 import { usePremium } from "@/hooks/usePremium";
 import { hasTierAccess } from "@/utils/premium";
 import { UpgradeToPlusButton } from "@/components/UpgradeToPlusButton";
+import { PremiumAlertWithData } from "@/components/PremiumAlert";
 
 type LinkableProvider = "TEAMS" | "TELEGRAM";
 
@@ -287,6 +288,7 @@ function AssistantEmailSection({ emailAccountId }: { emailAccountId: string }) {
 
   return (
     <SectionGroup icon={<MailIcon className="size-5" />} title="Email">
+      <PremiumAlertWithData />
       <LoadingContent loading={isLoading} error={error}>
         {data && (
           <ItemCard>

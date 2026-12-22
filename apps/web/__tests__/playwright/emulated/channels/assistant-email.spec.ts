@@ -5,13 +5,21 @@ import { getEmailAccount } from "../account-test-helpers";
 import { capturePlaywrightCheckpoint } from "../playwright-evidence";
 import { markAssistantOnboardingViewed } from "./channels-test-helpers";
 
-test("shows the assistant address on Channels and copies it", async ({
+test("shows the assistant address with an upgrade hint and copies it", async ({
   page,
 }, testInfo) => {
   const { id: emailAccountId, email } = await getEmailAccount(page);
   const [localPart, domain] = email.split("@");
   await markAssistantOnboardingViewed(page);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  // Other specs can leave a premium record on the shared test account.
+  await page.route("**/api/user/me", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), premium: null },
+    });
+  });
 
   await page.goto(`/${emailAccountId}/channels`);
   const section = page.locator("section", {
@@ -27,6 +35,9 @@ test("shows the assistant address on Channels and copies it", async ({
     { timeout: 60_000 },
   );
   await expect(section.getByText("Replies go only to you.")).toBeVisible();
+  await expect(
+    section.getByRole("button", { name: "Upgrade", exact: true }),
+  ).toBeVisible();
   await capturePlaywrightCheckpoint(page, testInfo, "channels-assistant-email");
 
   await section.getByRole("button", { name: "Copy", exact: true }).click();

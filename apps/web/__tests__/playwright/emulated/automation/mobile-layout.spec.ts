@@ -360,6 +360,7 @@ test("keeps the assistant address and Copy button on phones", async ({
   page,
 }, testInfo) => {
   const emailAccountId = await getEmailAccountId(page);
+  await routeWithoutPremium(page);
   await markAutomationOnboardingViewed(page);
   await page.goto(`/${emailAccountId}/channels`);
   const section = page.locator("section", {
@@ -367,6 +368,9 @@ test("keeps the assistant address and Copy button on phones", async ({
   });
   const address = section.getByRole("textbox");
   await expect(address).toHaveValue(/\+ai/, { timeout: 60_000 });
+  await expect(
+    section.getByRole("button", { name: "Upgrade", exact: true }),
+  ).toBeVisible();
   await expectNoHorizontalOverflow(section);
   await expectInViewportAfterScrolling(section, [
     address,
@@ -436,6 +440,16 @@ async function routeActivePremium(page: Page) {
           stripeSubscriptionStatus: "active",
         },
       },
+    });
+  });
+}
+
+async function routeWithoutPremium(page: Page) {
+  await page.route("**/api/user/me", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), premium: null },
     });
   });
 }
