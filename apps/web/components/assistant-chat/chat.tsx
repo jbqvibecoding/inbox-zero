@@ -34,6 +34,7 @@ import { useSession } from "@/utils/auth-client";
 import type { UseChatHelpers } from "@ai-sdk/react";
 import type { ChatMessage } from "@/components/assistant-chat/types";
 import { useProductAnalytics } from "@/hooks/useProductAnalytics";
+import { AssistantSuggestions } from "@/components/assistant-chat/assistant-suggestions";
 import { ChatHistoryItem } from "@/components/assistant-chat/ChatHistoryItem";
 import {
   type ChatHistoryEntry,
@@ -186,6 +187,11 @@ export function Chat({
   const firstName = session?.user?.name?.split(" ")[0];
   const hasMessages = messages.length > 0;
   const hasContent = input.trim().length > 0 || attachments.length > 0;
+
+  const sendSuggestedMessage = (text: string) => {
+    submitTextMessage(text).catch(() => undefined);
+    saveDraftInput("");
+  };
 
   const inputArea = (
     <PromptInput
@@ -340,9 +346,13 @@ export function Chat({
             analytics.captureAction("chat_suggestion_clicked", {
               suggestion_index: CHAT_EXAMPLES.indexOf(text),
             });
-            submitTextMessage(text).catch(() => undefined);
-            saveDraftInput("");
+            sendSuggestedMessage(text);
           }}
+          feed={
+            context ? null : (
+              <AssistantSuggestions onChatMessage={sendSuggestedMessage} />
+            )
+          }
         />
       )}
     </div>
@@ -399,11 +409,13 @@ function NewChatView({
   suggestions,
   inputArea,
   onSuggestionClick,
+  feed,
 }: {
   greeting: string | null;
   suggestions: string[];
   inputArea: React.ReactNode;
   onSuggestionClick: (text: string) => void;
+  feed: React.ReactNode;
 }) {
   return (
     <div className="flex flex-1 flex-col items-center justify-center px-[var(--chat-px)]">
@@ -427,6 +439,7 @@ function NewChatView({
             </Button>
           ))}
         </div>
+        {feed}
       </div>
     </div>
   );

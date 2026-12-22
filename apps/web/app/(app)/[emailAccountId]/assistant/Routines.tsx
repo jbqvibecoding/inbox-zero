@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useAction } from "next-safe-action/hooks";
+import { useQueryState } from "nuqs";
 import { formatDistanceToNow } from "date-fns";
 import {
   MoreHorizontalIcon,
@@ -90,17 +91,20 @@ export function Routines() {
     !!channelsData?.channels.some((channel) => channel.isConnected);
 
   const startFromTemplate = (template?: RoutineTemplate) =>
-    setEditor({
-      mode: "create",
-      draft: template
-        ? {
-            name: template.name,
-            prompt: template.prompt,
-            days: template.days,
-            time: template.time,
-          }
-        : { name: "", prompt: "", days: ROUTINE_WEEKDAYS, time: "09:00" },
-    });
+    setEditor(getCreateEditorState(template));
+
+  // A link such as the chat's morning briefing suggestion opens the template
+  // once, then drops the param so a reload doesn't reopen it.
+  const [templateParam, setTemplateParam] = useQueryState("template");
+  useEffect(() => {
+    if (!templateParam || !data || isLoadingPremium) return;
+
+    const template = ROUTINE_TEMPLATES.find(({ id }) => id === templateParam);
+    if (template && canUseRoutines && data.routines.length < data.maxRoutines) {
+      setEditor(getCreateEditorState(template));
+    }
+    setTemplateParam(null);
+  }, [templateParam, data, isLoadingPremium, canUseRoutines, setTemplateParam]);
 
   return (
     <div className="mt-2 space-y-4">
@@ -428,4 +432,18 @@ function getLastRunText(lastRun: NonNullable<Routine["lastRun"]>) {
     default:
       return null;
   }
+}
+
+function getCreateEditorState(template?: RoutineTemplate): RoutineEditorState {
+  return {
+    mode: "create",
+    draft: template
+      ? {
+          name: template.name,
+          prompt: template.prompt,
+          days: template.days,
+          time: template.time,
+        }
+      : { name: "", prompt: "", days: ROUTINE_WEEKDAYS, time: "09:00" },
+  };
 }

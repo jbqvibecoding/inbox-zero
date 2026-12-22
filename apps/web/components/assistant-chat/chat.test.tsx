@@ -61,6 +61,10 @@ vi.mock("@/components/assistant-chat/messages", () => ({
   ),
 }));
 
+vi.mock("@/components/assistant-chat/assistant-suggestions", () => ({
+  AssistantSuggestions: () => null,
+}));
+
 vi.mock("@/components/assistant-chat/preview-attachment", () => ({
   PreviewAttachment: () => <div data-testid="preview-attachment" />,
 }));
