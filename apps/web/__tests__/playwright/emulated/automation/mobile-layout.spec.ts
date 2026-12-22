@@ -26,6 +26,12 @@ const message = {
 
 test.use({ viewport: { width: 390, height: 844 }, timezoneId: "UTC" });
 
+// A stubbed request can still be in flight when a test ends; its route.fetch
+// then fails and the error is charged to the next test.
+test.afterEach(async ({ page }) => {
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+});
+
 test("keeps Test row controls inside the phone viewport", async ({
   page,
 }, testInfo) => {
