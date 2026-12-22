@@ -289,7 +289,7 @@ function LearnedWritingStyleCard({
       onError: (error) => {
         toastError({ description: getActionErrorMessage(error.error) });
       },
-      onSettled: onChange,
+      onSettled: () => onChange(),
     },
   );
 
@@ -473,7 +473,7 @@ function MemoryActions({
       onError: (error) => {
         toastError({ description: getActionErrorMessage(error.error) });
       },
-      onSettled: onChange,
+      onSettled: () => onChange(),
     },
   );
 
