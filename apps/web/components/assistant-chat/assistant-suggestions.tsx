@@ -65,7 +65,21 @@ export function AssistantSuggestions({
           <SuggestionCard
             key={getSuggestionKey(suggestion)}
             suggestion={suggestion}
-            onChatMessage={onChatMessage}
+            onChatMessage={(text) => {
+              // The chat takes the feed's place, so drop the card from the
+              // cached feed now; otherwise the next new chat shows it until
+              // the feed reloads.
+              mutate(
+                (current) =>
+                  current && {
+                    suggestions: current.suggestions.filter(
+                      (item) => item !== suggestion,
+                    ),
+                  },
+                { revalidate: false },
+              );
+              onChatMessage(text);
+            }}
             onChanged={() => mutate()}
           />
         ))}
@@ -168,15 +182,11 @@ function PrimaryAction({
   switch (suggestion.type) {
     case "rule-corrections":
       return (
-        <Button
-          size="sm"
-          onClick={() => {
-            onClick();
-            onChatMessage(suggestion.chatMessage);
-          }}
-        >
-          Fix with chat
-        </Button>
+        <FixWithChatButton
+          suggestion={suggestion}
+          onChatMessage={onChatMessage}
+          onClick={onClick}
+        />
       );
     case "stop-asking":
       return (
@@ -269,8 +279,37 @@ function StopAskingButton({
   );
 }
 
-// The chat replaces the feed as soon as the message is sent, so the feed
-// isn't refreshed; it loads fresh the next time a new chat opens.
+// Once the user acts on the card it shouldn't keep asking, even if the chat
+// ends without a change, so it's hidden the way Not now hides it: it comes
+// back only when more corrections arrive.
+function FixWithChatButton({
+  suggestion,
+  onChatMessage,
+  onClick,
+}: {
+  suggestion: Extract<Suggestion, { type: "rule-corrections" }>;
+  onChatMessage: (text: string) => void;
+  onClick: () => void;
+}) {
+  const { emailAccountId } = useAccount();
+  const { execute } = useAction(
+    dismissAssistantSuggestionAction.bind(null, emailAccountId),
+  );
+
+  return (
+    <Button
+      size="sm"
+      onClick={() => {
+        onClick();
+        execute(getDismissInput(suggestion));
+        onChatMessage(suggestion.chatMessage);
+      }}
+    >
+      Fix with chat
+    </Button>
+  );
+}
+
 function SetUpPatternButton({
   suggestion,
   onChatMessage,
