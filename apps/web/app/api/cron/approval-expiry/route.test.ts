@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { captureExceptionMock, expireMock, updateCardsMock } = vi.hoisted(
@@ -39,7 +40,8 @@ describe("approval expiry cron route", () => {
 
   it("rejects requests without the cron bearer token", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/approval-expiry"),
+      new NextRequest("http://localhost:3000/api/cron/approval-expiry"),
+      {} as never,
     );
 
     expect(response.status).toBe(401);
@@ -49,9 +51,10 @@ describe("approval expiry cron route", () => {
 
   it("expires stale requests and updates their chat cards", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/approval-expiry", {
+      new NextRequest("http://localhost:3000/api/cron/approval-expiry", {
         headers: { authorization: "Bearer cron-secret" },
       }),
+      {} as never,
     );
 
     expect(response.status).toBe(200);
@@ -64,10 +67,11 @@ describe("approval expiry cron route", () => {
 
   it("rejects POST requests without the cron secret in the body", async () => {
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/approval-expiry", {
+      new NextRequest("http://localhost:3000/api/cron/approval-expiry", {
         method: "POST",
         body: JSON.stringify({ CRON_SECRET: "wrong-secret" }),
       }),
+      {} as never,
     );
 
     expect(response.status).toBe(401);
@@ -76,10 +80,11 @@ describe("approval expiry cron route", () => {
 
   it("expires stale requests for an authorized POST request", async () => {
     const response = await POST(
-      new Request("http://localhost:3000/api/cron/approval-expiry", {
+      new NextRequest("http://localhost:3000/api/cron/approval-expiry", {
         method: "POST",
         body: JSON.stringify({ CRON_SECRET: "cron-secret" }),
       }),
+      {} as never,
     );
 
     expect(response.status).toBe(200);

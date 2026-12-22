@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { envMock, captureExceptionMock, getAccountsMock, enqueueMock } =
@@ -46,7 +47,10 @@ describe("chat memory consolidation cron route", () => {
 
   it("rejects requests without the cron bearer token", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/chat-memory-consolidation"),
+      new NextRequest(
+        "http://localhost:3000/api/cron/chat-memory-consolidation",
+      ),
+      {} as never,
     );
 
     expect(response.status).toBe(401);
@@ -56,9 +60,13 @@ describe("chat memory consolidation cron route", () => {
 
   it("enqueues one tidy job per account, once per day", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/chat-memory-consolidation", {
-        headers: { authorization: "Bearer cron-secret" },
-      }),
+      new NextRequest(
+        "http://localhost:3000/api/cron/chat-memory-consolidation",
+        {
+          headers: { authorization: "Bearer cron-secret" },
+        },
+      ),
+      {} as never,
     );
 
     expect(response.status).toBe(200);

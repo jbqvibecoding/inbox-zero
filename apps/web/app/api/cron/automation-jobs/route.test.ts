@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
 import { enqueueBackgroundJob } from "@/utils/queue/dispatch";
@@ -88,7 +89,8 @@ describe("automation jobs cron route", () => {
 
   it("rejects requests without the cron secret", async () => {
     const response = await GET(
-      new Request("http://localhost:3000/api/cron/automation-jobs"),
+      new NextRequest("http://localhost:3000/api/cron/automation-jobs"),
+      {} as never,
     );
 
     expect(response.status).toBe(401);
@@ -98,9 +100,10 @@ describe("automation jobs cron route", () => {
 
 function callCron() {
   return GET(
-    new Request("http://localhost:3000/api/cron/automation-jobs", {
+    new NextRequest("http://localhost:3000/api/cron/automation-jobs", {
       headers: { authorization: "Bearer cron-secret" },
     }),
+    {} as never,
   );
 }
 
