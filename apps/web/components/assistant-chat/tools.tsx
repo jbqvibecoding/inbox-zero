@@ -41,6 +41,7 @@ import { Tooltip } from "@/components/Tooltip";
 import {
   confirmAssistantCreateRule,
   confirmAssistantEmailAction,
+  confirmAssistantForgetMemory,
   confirmAssistantSaveMemory,
 } from "@/utils/actions/assistant-chat";
 import { deleteRuleAction, toggleRuleAction } from "@/utils/actions/rule";
@@ -1135,6 +1136,128 @@ export function PendingSaveMemoryToolCard({
               </>
             ) : (
               "Confirm save"
+            )}
+          </Button>
+        </CardFooter>
+      )}
+    </Card>
+  );
+}
+
+export function PendingForgetMemoryToolCard({
+  output,
+  chatMessageId,
+  toolCallId,
+  disableConfirm,
+}: {
+  output: unknown;
+  chatMessageId: string;
+  toolCallId: string;
+  disableConfirm: boolean;
+}) {
+  const { emailAccountId } = useAccount();
+  const { chatId } = useChat();
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [confirmedOverride, setConfirmedOverride] = useState(false);
+
+  const memories =
+    getOutputField<Array<{ id: string; content: string }>>(
+      output,
+      "memories",
+    ) ?? [];
+  const confirmationState =
+    getOutputField<string>(output, "confirmationState") || "pending";
+  const isProcessing = confirmationState === "processing";
+  const isConfirmed = confirmedOverride || confirmationState === "confirmed";
+
+  const handleConfirm = async () => {
+    setIsConfirming(true);
+    try {
+      if (!chatId) {
+        toastError({ description: "Could not forget these memories." });
+        return;
+      }
+
+      const result = await confirmAssistantForgetMemory(emailAccountId, {
+        chatId,
+        chatMessageId,
+        toolCallId,
+      });
+
+      if (result?.serverError) {
+        toastError({ description: result.serverError });
+        return;
+      }
+
+      if (!result?.data?.confirmationResult?.confirmedAt) {
+        toastError({ description: "Could not forget these memories." });
+        return;
+      }
+
+      setConfirmedOverride(true);
+      toastSuccess({
+        description:
+          memories.length === 1 ? "Memory forgotten." : "Memories forgotten.",
+      });
+    } catch {
+      toastError({ description: "Could not forget these memories." });
+    } finally {
+      setIsConfirming(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader className="px-4 py-3.5">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-medium">
+              {memories.length === 1
+                ? "Forget memory"
+                : `Forget ${memories.length} memories`}
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {isConfirmed ? "No longer remembered" : "Pending confirmation"}
+            </p>
+          </div>
+          {isConfirmed && (
+            <Badge color="green" className="text-xs">
+              Forgotten
+            </Badge>
+          )}
+        </div>
+      </CardHeader>
+
+      <CardContent className="space-y-2 px-4 py-3.5">
+        {memories.map((memory) => (
+          <div
+            key={memory.id}
+            className={cn(
+              "rounded-md border bg-muted/30 px-3 py-2 text-sm",
+              isConfirmed && "text-muted-foreground line-through",
+            )}
+          >
+            {memory.content}
+          </div>
+        ))}
+      </CardContent>
+
+      {!isConfirmed && (
+        <CardFooter className="justify-end border-t px-4 py-3">
+          <Button
+            variant="destructive"
+            onClick={handleConfirm}
+            disabled={disableConfirm || isConfirming || isProcessing}
+            size="sm"
+            className="gap-2"
+          >
+            {isConfirming || isProcessing ? (
+              <>
+                <Loader2 className="size-4 animate-spin" />
+                Forgetting...
+              </>
+            ) : (
+              "Forget"
             )}
           </Button>
         </CardFooter>

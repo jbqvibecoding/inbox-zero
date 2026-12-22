@@ -54,6 +54,7 @@ const {
     },
     chatMemory: {
       create: vi.fn(),
+      deleteMany: vi.fn(),
       findFirst: vi.fn().mockResolvedValue(null),
       findMany: vi.fn().mockResolvedValue([]),
     },
@@ -2462,6 +2463,7 @@ describe("aiProcessAssistantChat", () => {
     const tools = await captureToolSet();
     mockPrisma.chatMemory.findMany.mockResolvedValue([
       {
+        id: "memory-1",
         content: "User likes batching newsletters in the afternoon.",
         createdAt: new Date("2026-03-15T08:00:00.000Z"),
       },
@@ -2470,10 +2472,14 @@ describe("aiProcessAssistantChat", () => {
     const result = await tools.searchMemories.execute({ query: "" });
 
     expect(mockPrisma.chatMemory.findMany).toHaveBeenCalledWith({
-      where: { emailAccountId: "email-account-id" },
+      where: {
+        emailAccountId: "email-account-id",
+        content: { not: "[REDACTED]" },
+      },
       orderBy: { createdAt: "desc" },
       take: 10,
       select: {
+        id: true,
         content: true,
         createdAt: true,
       },
@@ -2481,10 +2487,76 @@ describe("aiProcessAssistantChat", () => {
     expect(result).toEqual({
       memories: [
         {
+          id: "memory-1",
           content: "User likes batching newsletters in the afternoon.",
           date: "2026-03-15",
         },
       ],
+    });
+  });
+
+  it("searchMemories skips memories redacted from deleted chats", async () => {
+    const tools = await captureToolSet();
+    mockPrisma.chatMemory.findMany.mockResolvedValue([]);
+
+    await tools.searchMemories.execute({ query: "meetings" });
+
+    expect(mockPrisma.chatMemory.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          emailAccountId: "email-account-id",
+          content: {
+            not: "[REDACTED]",
+            contains: "meetings",
+            mode: "insensitive",
+          },
+        },
+      }),
+    );
+  });
+
+  it("forgetMemory asks for confirmation before forgetting the account's memories", async () => {
+    const tools = await captureToolSet();
+    mockPrisma.chatMemory.findMany.mockResolvedValue([
+      { id: "memory-1", content: "I prefer morning meetings." },
+    ]);
+
+    const result = await tools.forgetMemory.execute({
+      memoryIds: ["memory-1", "memory-of-another-account"],
+    });
+
+    expect(mockPrisma.chatMemory.findMany).toHaveBeenCalledWith({
+      where: {
+        id: { in: ["memory-1", "memory-of-another-account"] },
+        emailAccountId: "email-account-id",
+        content: { not: "[REDACTED]" },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { id: true, content: true },
+    });
+    expect(result).toMatchObject({
+      success: true,
+      actionType: "forget_memory",
+      requiresConfirmation: true,
+      confirmationState: "pending",
+      memories: [{ id: "memory-1", content: "I prefer morning meetings." }],
+    });
+    expect(mockPrisma.chatMemory.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("forgetMemory tells the model to search again when no ids match", async () => {
+    const tools = await captureToolSet();
+    mockPrisma.chatMemory.findMany.mockResolvedValue([]);
+
+    const result = await tools.forgetMemory.execute({
+      memoryIds: ["guessed-id"],
+    });
+
+    expect(result).toMatchObject({
+      success: false,
+      error:
+        "No saved memories match these ids. Search memories again to get their ids.",
+      toolErrorVisibility: "hidden",
     });
   });
 

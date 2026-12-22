@@ -15,6 +15,7 @@ import {
   type AssistantPendingEmailActionType,
   type AssistantPendingEmailToolOutput,
   pendingCreateRuleToolOutputSchema,
+  pendingForgetMemoryToolOutputSchema,
   pendingForwardEmailToolOutputSchema,
   pendingReplyEmailToolOutputSchema,
   pendingSaveMemoryToolOutputSchema,
@@ -34,6 +35,8 @@ const CONFIRMATION_IN_PROGRESS_ERROR =
   "Email action confirmation already in progress";
 const SAVE_MEMORY_CONFIRMATION_IN_PROGRESS_ERROR =
   "Memory save confirmation already in progress";
+const FORGET_MEMORY_CONFIRMATION_IN_PROGRESS_ERROR =
+  "Already forgetting these memories";
 const CONFIRMATION_PROCESSING_LEASE_MS = 5 * 60 * 1000;
 const CONFIRMATION_PERSIST_MAX_ATTEMPTS = 3;
 const PENDING_ACTION_PERSIST_WAIT_MS = 2000;
@@ -449,6 +452,128 @@ export async function confirmAssistantSaveMemoryForAccount({
   };
 }
 
+export async function confirmAssistantForgetMemoryForAccount({
+  chatId,
+  chatMessageId,
+  toolCallId,
+  waitForPersistence,
+  emailAccountId,
+  logger,
+}: {
+  chatId: string;
+  chatMessageId?: string;
+  toolCallId: string;
+  waitForPersistence?: boolean;
+  emailAccountId: string;
+  logger: Logger;
+}) {
+  const findPart = (parts: unknown) =>
+    findPendingAssistantForgetMemoryPart({ parts, toolCallId });
+
+  const reservation = await reservePendingAssistantPart({
+    chatId,
+    chatMessageId,
+    emailAccountId,
+    logger,
+    findPart,
+    getConfirmed: (lookup) =>
+      lookup.output.confirmationState === "confirmed" &&
+      lookup.output.confirmationResult
+        ? lookup.output.confirmationResult
+        : null,
+    logPrefix: "Assistant forget memory confirmation",
+    waitForPersistenceMs: waitForPersistence
+      ? PENDING_ACTION_PERSIST_WAIT_MS
+      : undefined,
+    inProgressError: FORGET_MEMORY_CONFIRMATION_IN_PROGRESS_ERROR,
+    onMessageNotFound: () => {
+      logger.warn(
+        "Assistant forget memory confirmation: chat message not found",
+        { chatMessageId, toolCallId },
+      );
+      throw new SafeError("Chat message not found");
+    },
+    onPartNotFound: (resolvedChatMessageId) => {
+      logger.warn("Assistant forget memory confirmation: pending not found", {
+        chatMessageId: resolvedChatMessageId,
+        toolCallId,
+      });
+      throw new SafeError("Pending memory removal not found");
+    },
+    onRaceMessageNotFound: () => {
+      throw new SafeError("Chat message not found");
+    },
+  });
+
+  if (reservation.status === "confirmed") {
+    return {
+      success: true,
+      confirmationState: "confirmed" as const,
+      confirmationResult: reservation.value,
+    };
+  }
+
+  let forgottenCount: number;
+  try {
+    const result = await prisma.chatMemory.deleteMany({
+      where: {
+        id: { in: reservation.lookup.output.memories.map(({ id }) => id) },
+        emailAccountId,
+      },
+    });
+    forgottenCount = result.count;
+  } catch (error) {
+    await clearPendingPartProcessing({
+      chatMessageId: reservation.chatMessageId,
+      emailAccountId,
+      findPart,
+    }).catch((processingError) => {
+      logger.error("Failed to clear processing state for forget memory", {
+        error: processingError,
+      });
+    });
+    logger.error("Failed to confirm assistant forget memory", { error });
+    throw new SafeError("Failed to forget memories");
+  }
+
+  const confirmationResult = {
+    forgottenCount,
+    confirmedAt: new Date().toISOString(),
+  };
+
+  try {
+    await persistConfirmedAssistantPart({
+      chatMessageId: reservation.chatMessageId,
+      emailAccountId,
+      logger: logger.with({
+        chatMessageId: reservation.chatMessageId,
+        toolCallId,
+      }),
+      findPart,
+      isConfirmed: (lookup) => lookup.output.confirmationState === "confirmed",
+      buildParts: ({ parts, partIndex }) =>
+        updateAssistantEmailPartOutput({
+          parts,
+          partIndex,
+          outputPatch: { confirmationState: "confirmed", confirmationResult },
+        }),
+    });
+  } catch (persistError) {
+    logger.error("Failed to persist confirmed assistant forget memory", {
+      error: persistError,
+    });
+    throw new SafeError(
+      "Memories were forgotten but confirmation state could not be saved. Please refresh and try again.",
+    );
+  }
+
+  return {
+    success: true,
+    confirmationState: "confirmed" as const,
+    confirmationResult,
+  };
+}
+
 async function executeAssistantEmailAction({
   output,
   emailProvider,
@@ -700,6 +825,33 @@ function findPendingAssistantSaveMemoryPart({
       parts,
       toolInput: part.input,
     };
+  }
+
+  return null;
+}
+
+function findPendingAssistantForgetMemoryPart({
+  parts,
+  toolCallId,
+}: {
+  parts: unknown;
+  toolCallId: string;
+}) {
+  if (!Array.isArray(parts)) return null;
+
+  for (const [index, part] of parts.entries()) {
+    if (
+      !isRecord(part) ||
+      part.type !== "tool-forgetMemory" ||
+      part.toolCallId !== toolCallId
+    ) {
+      continue;
+    }
+
+    const parsed = pendingForgetMemoryToolOutputSchema.safeParse(part.output);
+    if (!parsed.success) continue;
+
+    return { index, output: parsed.data, parts };
   }
 
   return null;

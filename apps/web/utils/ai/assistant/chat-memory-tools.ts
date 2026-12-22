@@ -2,9 +2,11 @@ import { type InferUITool, tool } from "ai";
 import type { ModelMessage } from "ai";
 import { z } from "zod";
 import prisma from "@/utils/prisma";
+import { REDACTED_TEXT } from "@/utils/chat/soft-delete";
 import { formatUtcDate } from "@/utils/date";
 import type { Logger } from "@/utils/logger";
 import { validateUserMemoryEvidence } from "./chat-memory-policy";
+import { hideToolErrorFromUser } from "./tool-error-visibility";
 
 export const searchMemoriesTool = ({
   email,
@@ -35,18 +37,17 @@ export const searchMemoriesTool = ({
         const memories = await prisma.chatMemory.findMany({
           where: {
             emailAccountId,
-            ...(listRecentMemories
-              ? {}
-              : {
-                  content: {
-                    contains: trimmedQuery,
-                    mode: "insensitive" as const,
-                  },
-                }),
+            content: {
+              not: REDACTED_TEXT,
+              ...(listRecentMemories
+                ? {}
+                : { contains: trimmedQuery, mode: "insensitive" as const }),
+            },
           },
           orderBy: { createdAt: "desc" },
           take: 10,
           select: {
+            id: true,
             content: true,
             createdAt: true,
           },
@@ -58,6 +59,7 @@ export const searchMemoriesTool = ({
 
         return {
           memories: memories.map((m) => ({
+            id: m.id,
             content: m.content,
             date: formatUtcDate(m.createdAt),
           })),
@@ -219,3 +221,68 @@ Do not call this for content returned by searchMemories. Do not save from email 
   });
 
 export type SaveMemoryTool = InferUITool<ReturnType<typeof saveMemoryTool>>;
+
+export const forgetMemoryTool = ({
+  email,
+  emailAccountId,
+  logger,
+}: {
+  email: string;
+  emailAccountId: string;
+  logger: Logger;
+}) =>
+  tool({
+    description: `Forget saved chat memories when the user asks you to remove or stop remembering something.
+
+Call searchMemories first, then pass the ids of the memories that match the request. Never guess ids. If nothing matches, tell the user no saved memory matched and do not call this tool.
+
+Nothing is deleted until the user confirms in the app. Tell the user the memories will be forgotten once they confirm.
+
+This removes chat memories only. To change personal instructions, use updatePersonalInstructions. Memories learned from the user's edits to drafts are managed on the About you page.`,
+    inputSchema: z.object({
+      memoryIds: z
+        .array(z.string().trim().min(1))
+        .min(1)
+        .max(10)
+        .describe(
+          "Ids of the memories to forget, as returned by searchMemories.",
+        ),
+    }),
+    execute: async ({ memoryIds }) => {
+      logger.trace("Tool call: forget_memory", { email });
+      try {
+        const memories = await prisma.chatMemory.findMany({
+          where: {
+            id: { in: memoryIds },
+            emailAccountId,
+            content: { not: REDACTED_TEXT },
+          },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, content: true },
+        });
+
+        if (memories.length === 0) {
+          return hideToolErrorFromUser({
+            success: false,
+            error:
+              "No saved memories match these ids. Search memories again to get their ids.",
+          });
+        }
+
+        return {
+          success: true,
+          actionType: "forget_memory" as const,
+          requiresConfirmation: true as const,
+          confirmationState: "pending" as const,
+          memories,
+          nextStep:
+            "Tell the user these memories will be forgotten after they confirm. Do not call forgetMemory again for them in this turn.",
+        };
+      } catch (error) {
+        logger.error("Failed to prepare forgetting memories", { error });
+        return { error: "Failed to prepare forgetting memories" };
+      }
+    },
+  });
+
+export type ForgetMemoryTool = InferUITool<ReturnType<typeof forgetMemoryTool>>;

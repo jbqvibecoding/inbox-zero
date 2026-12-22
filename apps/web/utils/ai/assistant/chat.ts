@@ -37,7 +37,11 @@ import {
   sendEmailTool,
   startSenderCategorizationTool,
 } from "./chat-inbox-tools";
-import { saveMemoryTool, searchMemoriesTool } from "./chat-memory-tools";
+import {
+  forgetMemoryTool,
+  saveMemoryTool,
+  searchMemoriesTool,
+} from "./chat-memory-tools";
 import { getCalendarEventsTool } from "./chat-calendar-tools";
 import { hasUsableCalendarConnection } from "@/utils/calendar/event-provider";
 import type { MessagingPlatform } from "@/utils/messaging/platforms";
@@ -57,7 +61,7 @@ import { sortByInternalDate } from "@/utils/date";
 
 export const maxDuration = 800;
 // Increment when chat prompts, tools, or routing change so run quality remains attributable.
-export const ASSISTANT_CHAT_PIPELINE_VERSION = 20;
+export const ASSISTANT_CHAT_PIPELINE_VERSION = 21;
 const ASSISTANT_CHAT_TOOL_BUDGET_MS = {
   web: 720_000,
   messaging: 60_000,
@@ -360,6 +364,7 @@ export async function aiProcessAssistantChat({
       chatId,
       conversationMessages: memoryConversationMessages,
     }),
+    forgetMemory: forgetMemoryTool(toolOptions),
     // Knowledge
     addToKnowledgeBase: addToKnowledgeBaseTool(toolOptions),
     // Forward

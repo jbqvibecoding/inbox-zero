@@ -26,6 +26,7 @@ import type {
   StartSenderCategorizationTool,
 } from "@/utils/ai/assistant/chat-inbox-tools";
 import type {
+  ForgetMemoryTool,
   SaveMemoryTool,
   SearchMemoriesTool,
 } from "@/utils/ai/assistant/chat-memory-tools";
@@ -59,6 +60,7 @@ export type ChatTools = {
   updatePersonalInstructions: UpdatePersonalInstructionsTool;
   addToKnowledgeBase: AddToKnowledgeBaseTool;
   saveMemory: SaveMemoryTool;
+  forgetMemory: ForgetMemoryTool;
   searchMemories: SearchMemoriesTool;
   sendEmail: SendEmailTool;
   replyEmail: ReplyEmailTool;

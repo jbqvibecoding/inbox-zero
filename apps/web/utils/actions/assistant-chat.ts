@@ -4,11 +4,13 @@ import { actionClient } from "@/utils/actions/safe-action";
 import {
   confirmAssistantCreateRuleBody,
   confirmAssistantEmailActionBody,
+  confirmAssistantForgetMemoryBody,
   confirmAssistantSaveMemoryBody,
 } from "./assistant-chat.validation";
 import {
   confirmAssistantCreateRuleForAccount,
   confirmAssistantEmailActionForAccount,
+  confirmAssistantForgetMemoryForAccount,
   confirmAssistantSaveMemoryForAccount,
 } from "./assistant-chat-confirmation";
 
@@ -68,6 +70,24 @@ export const confirmAssistantSaveMemory = actionClient
       parsedInput: { chatId, chatMessageId, toolCallId },
     }) =>
       confirmAssistantSaveMemoryForAccount({
+        chatId,
+        chatMessageId,
+        toolCallId,
+        waitForPersistence: true,
+        emailAccountId,
+        logger,
+      }),
+  );
+
+export const confirmAssistantForgetMemory = actionClient
+  .metadata({ name: "confirmAssistantForgetMemory" })
+  .inputSchema(confirmAssistantForgetMemoryBody)
+  .action(
+    async ({
+      ctx: { emailAccountId, logger },
+      parsedInput: { chatId, chatMessageId, toolCallId },
+    }) =>
+      confirmAssistantForgetMemoryForAccount({
         chatId,
         chatMessageId,
         toolCallId,

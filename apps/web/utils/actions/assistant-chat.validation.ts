@@ -177,6 +177,25 @@ export type ConfirmAssistantSaveMemoryBody = z.infer<
   typeof confirmAssistantSaveMemoryBody
 >;
 
+export const pendingForgetMemoryToolOutputSchema = z.object({
+  success: z.literal(true),
+  actionType: z.literal("forget_memory"),
+  requiresConfirmation: z.literal(true),
+  confirmationState: z.enum(["pending", "processing", "confirmed"]),
+  confirmationProcessingAt: z.string().optional(),
+  memories: z
+    .array(z.object({ id: z.string().trim().min(1), content: z.string() }))
+    .min(1),
+  confirmationResult: z
+    .object({
+      forgottenCount: z.number().int().min(0),
+      confirmedAt: z.string().min(1),
+    })
+    .optional(),
+});
+
+export const confirmAssistantForgetMemoryBody = confirmAssistantActionBaseBody;
+
 const assistantChatTextPartSchema = z.object({
   type: z.literal("text"),
   text: z.string().min(1).max(ASSISTANT_CHAT_MAX_TEXT_LENGTH),

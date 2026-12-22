@@ -3,10 +3,12 @@ import prisma from "@/utils/__mocks__/prisma";
 import { createEmailProvider } from "@/utils/email/provider";
 import {
   confirmAssistantEmailAction,
+  confirmAssistantForgetMemory,
   confirmAssistantSaveMemory,
 } from "@/utils/actions/assistant-chat";
 import {
   confirmAssistantEmailActionForAccount,
+  confirmAssistantForgetMemoryForAccount,
   confirmAssistantSaveMemoryForAccount,
 } from "@/utils/actions/assistant-chat-confirmation";
 import { createTestLogger } from "@/__tests__/helpers";
@@ -1812,6 +1814,107 @@ function buildPendingForwardPart() {
         from: "sender@example.com",
         subject: "Original subject",
       },
+    },
+  };
+}
+
+describe("confirmAssistantForgetMemory", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    (prisma.emailAccount.findUnique as any).mockResolvedValue({
+      email: "owner@example.com",
+      account: { userId: "u1", provider: "google" },
+    });
+  });
+
+  it("forgets only the listed memories of this account and records it", async () => {
+    prisma.chatMessage.findFirst.mockResolvedValue({
+      id: "chat-message-1",
+      chatId: "chat-1",
+      updatedAt: new Date("2026-02-23T00:00:00.000Z"),
+      parts: [buildPendingForgetMemoryPart()],
+    } as any);
+    prisma.chatMessage.updateMany.mockResolvedValue({ count: 1 } as any);
+    prisma.chatMemory.deleteMany.mockResolvedValue({ count: 2 });
+
+    const result = await confirmAssistantForgetMemory(
+      "ea_1" as any,
+      {
+        chatId: "chat-1",
+        chatMessageId: "chat-message-1",
+        toolCallId: "tool-1",
+      } as any,
+    );
+
+    expect(prisma.chatMemory.deleteMany).toHaveBeenCalledWith({
+      where: { id: { in: ["memory-1", "memory-2"] }, emailAccountId: "ea_1" },
+    });
+    expect(result?.data?.confirmationResult).toMatchObject({
+      forgottenCount: 2,
+    });
+
+    const confirmedParts = (
+      prisma.chatMessage.updateMany.mock.calls[1][0] as any
+    ).data.parts as any[];
+    expect(confirmedParts[0].output).toMatchObject({
+      confirmationState: "confirmed",
+      confirmationResult: { forgottenCount: 2 },
+    });
+    expect(confirmedParts[0].output.confirmationProcessingAt).toBeUndefined();
+  });
+
+  it("does not forget again once confirmed", async () => {
+    const confirmationResult = {
+      forgottenCount: 2,
+      confirmedAt: "2026-02-23T00:01:00.000Z",
+    };
+    prisma.chatMessage.findFirst.mockResolvedValue({
+      id: "chat-message-1",
+      chatId: "chat-1",
+      updatedAt: new Date("2026-02-23T00:01:00.000Z"),
+      parts: [
+        {
+          ...buildPendingForgetMemoryPart(),
+          output: {
+            ...buildPendingForgetMemoryPart().output,
+            confirmationState: "confirmed",
+            confirmationResult,
+          },
+        },
+      ],
+    } as any);
+
+    const result = await confirmAssistantForgetMemoryForAccount({
+      chatId: "chat-1",
+      chatMessageId: "chat-message-1",
+      toolCallId: "tool-1",
+      emailAccountId: "ea_1",
+      logger: createTestLogger(),
+    });
+
+    expect(result).toMatchObject({
+      confirmationState: "confirmed",
+      confirmationResult,
+    });
+    expect(prisma.chatMemory.deleteMany).not.toHaveBeenCalled();
+    expect(prisma.chatMessage.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+function buildPendingForgetMemoryPart() {
+  return {
+    type: "tool-forgetMemory",
+    toolCallId: "tool-1",
+    state: "output-available",
+    output: {
+      success: true,
+      actionType: "forget_memory",
+      requiresConfirmation: true,
+      confirmationState: "pending",
+      memories: [
+        { id: "memory-1", content: "I prefer morning meetings." },
+        { id: "memory-2", content: "Acme's renewal is in March." },
+      ],
     },
   };
 }

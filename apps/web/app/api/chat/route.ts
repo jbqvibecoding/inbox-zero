@@ -27,6 +27,7 @@ import {
 } from "@/utils/ai/assistant/compact";
 import { getInboxStatsForChatContext } from "@/utils/ai/assistant/get-inbox-stats-for-chat-context";
 import { formatUtcDate } from "@/utils/date";
+import { REDACTED_TEXT } from "@/utils/chat/soft-delete";
 import {
   buildUserChatMessageMetadata,
   mapUiMessagesToChatMessageRows,
@@ -284,7 +285,7 @@ export const POST = withEmailAccount("chat", async (request) => {
     let memories: { content: string; date: string }[] = [];
     try {
       const recentMemories = await prisma.chatMemory.findMany({
-        where: { emailAccountId },
+        where: { emailAccountId, content: { not: REDACTED_TEXT } },
         orderBy: { createdAt: "desc" },
         take: 20,
         select: { content: true, createdAt: true },

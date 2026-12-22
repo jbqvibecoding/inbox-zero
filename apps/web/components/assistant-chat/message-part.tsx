@@ -13,6 +13,7 @@ import {
   BasicToolInfo,
   CreatedRuleToolCard,
   PendingDeleteRuleToolCard,
+  PendingForgetMemoryToolCard,
   PendingSaveMemoryToolCard,
   PendingCreateRuleToolCard,
   ForwardEmailResult,
@@ -760,6 +761,31 @@ export function MessagePart({
       }
 
       return <BasicToolInfo key={toolCallId} text="Memory saved" />;
+    }
+  }
+
+  if (part.type === "tool-forgetMemory") {
+    const { toolCallId, state } = part;
+
+    if (state === "input-available") {
+      return <BasicToolInfo key={toolCallId} text="Finding memories..." />;
+    }
+
+    if (state === "output-available") {
+      const { output } = part;
+      if (isOutputWithError(output)) {
+        return renderToolError(toolCallId, output);
+      }
+
+      return (
+        <PendingForgetMemoryToolCard
+          key={toolCallId}
+          output={output}
+          chatMessageId={messageId}
+          toolCallId={toolCallId}
+          disableConfirm={disableConfirm || !isPersistedMessage}
+        />
+      );
     }
   }
 

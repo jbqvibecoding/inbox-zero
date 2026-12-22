@@ -30,6 +30,7 @@ const assistantWriteToolNames = new Set([
   "moveThreadsToFolder",
   "updateAssistantSettings",
   "saveMemory",
+  "forgetMemory",
   "addToKnowledgeBase",
 ]);
 

@@ -1,3 +1,4 @@
+import { REDACTED_TEXT } from "@/utils/chat/soft-delete";
 import { formatUtcDate } from "@/utils/date";
 import type { Logger } from "@/utils/logger";
 import prisma from "@/utils/prisma";
@@ -15,7 +16,7 @@ export async function getRecentChatMemories({
 }): Promise<{ content: string; date: string }[]> {
   try {
     const memories = await prisma.chatMemory.findMany({
-      where: { emailAccountId },
+      where: { emailAccountId, content: { not: REDACTED_TEXT } },
       orderBy: { createdAt: "desc" },
       take: MAX_CHAT_MEMORIES,
       select: { content: true, createdAt: true },
