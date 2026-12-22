@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { ActionType } from "@/generated/prisma/enums";
+import {
+  ActionType,
+  AssistantPatternSuggestionStatus,
+} from "@/generated/prisma/enums";
 
 export const dismissAssistantSuggestionBody = z.discriminatedUnion("type", [
   z.object({ type: z.literal("rule-corrections"), ruleId: z.string().min(1) }),
@@ -15,3 +18,11 @@ export const dismissAssistantSuggestionBody = z.discriminatedUnion("type", [
 export type DismissAssistantSuggestionBody = z.infer<
   typeof dismissAssistantSuggestionBody
 >;
+
+export const decidePatternSuggestionBody = z.object({
+  id: z.string().min(1),
+  decision: z.enum([
+    AssistantPatternSuggestionStatus.ACCEPTED,
+    AssistantPatternSuggestionStatus.DISMISSED,
+  ]),
+});

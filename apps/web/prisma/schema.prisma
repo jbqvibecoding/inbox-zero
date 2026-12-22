@@ -223,6 +223,8 @@ model EmailAccount {
 
   chatMemoriesTidiedAt DateTime? // Last nightly review of chat memories, whether or not anything changed
 
+  assistantPatternsAnalyzedAt DateTime? // Last weekly look for repeated tasks in sent mail, whether or not any were found
+
   userId    String
   user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   accountId String  @unique
@@ -276,6 +278,7 @@ model EmailAccount {
   classificationFeedback ClassificationFeedback[]
   mailSplits             MailSplit[]
   suggestionDismissals   AssistantSuggestionDismissal[]
+  patternSuggestions     AssistantPatternSuggestion[]
 
   @@index([userId])
   @@index([lastSummaryEmailAt])
@@ -1544,6 +1547,30 @@ model AssistantSuggestionDismissal {
   emailAccount   EmailAccount @relation(fields: [emailAccountId], references: [id], onDelete: Cascade)
 
   @@unique([emailAccountId, key])
+}
+
+// A repeated task the weekly look at sent mail found. It stays a chat
+// suggestion until the user sets it up or says Not now.
+model AssistantPatternSuggestion {
+  id                 String                           @id @default(cuid())
+  createdAt          DateTime                         @default(now())
+  title              String
+  observation        String
+  ruleRequest        String
+  evidenceMessageIds String[]
+  status             AssistantPatternSuggestionStatus @default(PENDING)
+  decidedAt          DateTime?
+
+  emailAccountId String
+  emailAccount   EmailAccount @relation(fields: [emailAccountId], references: [id], onDelete: Cascade)
+
+  @@index([emailAccountId, status])
+}
+
+enum AssistantPatternSuggestionStatus {
+  PENDING
+  ACCEPTED
+  DISMISSED
 }
 
 model CalendarConnection {

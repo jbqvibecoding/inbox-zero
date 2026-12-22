@@ -5,6 +5,7 @@ import { useAction } from "next-safe-action/hooks";
 import {
   BellIcon,
   MailMinusIcon,
+  RepeatIcon,
   ShieldCheckIcon,
   SunIcon,
   WrenchIcon,
@@ -30,7 +31,10 @@ import { useAccount } from "@/providers/EmailAccountProvider";
 import { STOP_ASKING_STREAK } from "@/utils/action-approval";
 import { ACTION_TYPE_LABELS } from "@/utils/action-display";
 import { stopAskingForApprovalAction } from "@/utils/actions/action-approval";
-import { dismissAssistantSuggestionAction } from "@/utils/actions/assistant-suggestions";
+import {
+  decidePatternSuggestionAction,
+  dismissAssistantSuggestionAction,
+} from "@/utils/actions/assistant-suggestions";
 import type { DismissAssistantSuggestionBody } from "@/utils/actions/assistant-suggestions.validation";
 import { toggleFollowUpRemindersAction } from "@/utils/actions/follow-up-reminders";
 import { getSuggestionDismissalKey } from "@/utils/assistant-suggestions/dismissals";
@@ -59,7 +63,7 @@ export function AssistantSuggestions({
       <ItemGroup className="gap-2">
         {data.suggestions.map((suggestion) => (
           <SuggestionCard
-            key={getSuggestionDismissalKey(getDismissInput(suggestion))}
+            key={getSuggestionKey(suggestion)}
             suggestion={suggestion}
             onChatMessage={onChatMessage}
             onChanged={() => mutate()}
@@ -83,6 +87,15 @@ function SuggestionCard({
   const analytics = useProductAnalytics("assistant_chat");
   const { execute: dismiss, isExecuting: isDismissing } = useAction(
     dismissAssistantSuggestionAction.bind(null, emailAccountId),
+    {
+      onSuccess: () => onChanged(),
+      onError: (error) => {
+        toastError({ description: getActionErrorMessage(error.error) });
+      },
+    },
+  );
+  const { execute: decidePattern, isExecuting: isDecidingPattern } = useAction(
+    decidePatternSuggestionAction.bind(null, emailAccountId),
     {
       onSuccess: () => onChanged(),
       onError: (error) => {
@@ -120,10 +133,14 @@ function SuggestionCard({
           <Button
             variant="ghost"
             size="iconSm"
-            loading={isDismissing}
+            loading={isDismissing || isDecidingPattern}
             onClick={() => {
               track("dismiss");
-              dismiss(getDismissInput(suggestion));
+              if (suggestion.type === "repeated-task") {
+                decidePattern({ id: suggestion.id, decision: "DISMISSED" });
+              } else {
+                dismiss(getDismissInput(suggestion));
+              }
             }}
           >
             <XIcon className="size-4" />
@@ -166,6 +183,14 @@ function PrimaryAction({
         <StopAskingButton
           suggestion={suggestion}
           onChanged={onChanged}
+          onClick={onClick}
+        />
+      );
+    case "repeated-task":
+      return (
+        <SetUpPatternButton
+          suggestion={suggestion}
+          onChatMessage={onChatMessage}
           onClick={onClick}
         />
       );
@@ -244,6 +269,36 @@ function StopAskingButton({
   );
 }
 
+// The chat replaces the feed as soon as the message is sent, so the feed
+// isn't refreshed; it loads fresh the next time a new chat opens.
+function SetUpPatternButton({
+  suggestion,
+  onChatMessage,
+  onClick,
+}: {
+  suggestion: Extract<Suggestion, { type: "repeated-task" }>;
+  onChatMessage: (text: string) => void;
+  onClick: () => void;
+}) {
+  const { emailAccountId } = useAccount();
+  const { execute } = useAction(
+    decidePatternSuggestionAction.bind(null, emailAccountId),
+  );
+
+  return (
+    <Button
+      size="sm"
+      onClick={() => {
+        onClick();
+        execute({ id: suggestion.id, decision: "ACCEPTED" });
+        onChatMessage(suggestion.chatMessage);
+      }}
+    >
+      Set it up
+    </Button>
+  );
+}
+
 function TurnOnRemindersButton({
   onChanged,
   onClick,
@@ -294,6 +349,12 @@ function getSuggestionText(suggestion: Suggestion) {
         description:
           "Let it run without asking? Anything already waiting still needs your decision.",
       };
+    case "repeated-task":
+      return {
+        icon: RepeatIcon,
+        title: suggestion.title,
+        description: suggestion.observation,
+      };
     case "follow-up-reminders":
       return {
         icon: BellIcon,
@@ -318,8 +379,15 @@ function getSuggestionText(suggestion: Suggestion) {
   }
 }
 
+function getSuggestionKey(suggestion: Suggestion) {
+  if (suggestion.type === "repeated-task") {
+    return `repeated-task:${suggestion.id}`;
+  }
+  return getSuggestionDismissalKey(getDismissInput(suggestion));
+}
+
 function getDismissInput(
-  suggestion: Suggestion,
+  suggestion: Exclude<Suggestion, { type: "repeated-task" }>,
 ): DismissAssistantSuggestionBody {
   switch (suggestion.type) {
     case "rule-corrections":

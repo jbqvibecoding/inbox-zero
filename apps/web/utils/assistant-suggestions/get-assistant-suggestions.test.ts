@@ -55,6 +55,7 @@ describe("getAssistantSuggestions", () => {
     prisma.emailMessage.findFirst.mockResolvedValue(null);
     prisma.newsletter.findMany.mockResolvedValue([]);
     prisma.automationJob.count.mockResolvedValue(1);
+    prisma.assistantPatternSuggestion.findMany.mockResolvedValue([]);
     vi.mocked(getStopAskingSuggestions).mockResolvedValue([]);
     vi.mocked(canUseRoutines).mockResolvedValue(true);
     vi.mocked(getSenderEmailStats).mockResolvedValue({
@@ -322,6 +323,64 @@ describe("getAssistantSuggestions", () => {
       prisma.automationJob.count.mockResolvedValue(0);
 
       expect(await getSuggestions()).toEqual([{ type: "morning-briefing" }]);
+    });
+  });
+
+  describe("repeated tasks found in sent mail", () => {
+    it("offers to create the rule, best-backed first, ahead of follow-up reminders", async () => {
+      prisma.emailAccount.findUnique.mockResolvedValue({
+        followUpAwaitingReplyDays: null,
+        followUpAutoDraftEnabled: true,
+        account: { provider: "google" },
+      } as never);
+      prisma.threadTracker.findMany.mockResolvedValue([
+        { threadId: "thread-1", sentAt: hoursAgo(80) },
+        { threadId: "thread-2", sentAt: hoursAgo(100) },
+      ] as never);
+      prisma.assistantPatternSuggestion.findMany.mockResolvedValue([
+        {
+          id: "pattern-1",
+          title: "Send the weekly report",
+          observation: "You sent the weekly report to your team 3 times.",
+          ruleRequest: "Remind me to send the weekly report every Friday.",
+          evidenceMessageIds: ["report-1", "report-2", "report-3"],
+        },
+        {
+          id: "pattern-2",
+          title: "Forward invoices to your accountant",
+          observation:
+            "You forwarded 5 invoices to accountant@firm.example this month.",
+          ruleRequest:
+            "When I receive an invoice, forward it to accountant@firm.example.",
+          evidenceMessageIds: ["i-1", "i-2", "i-3", "i-4", "i-5"],
+        },
+      ] as never);
+
+      expect(await getSuggestions()).toEqual([
+        {
+          type: "repeated-task",
+          id: "pattern-2",
+          title: "Forward invoices to your accountant",
+          observation:
+            "You forwarded 5 invoices to accountant@firm.example this month.",
+          chatMessage:
+            "Create a rule: When I receive an invoice, forward it to accountant@firm.example.",
+        },
+        {
+          type: "repeated-task",
+          id: "pattern-1",
+          title: "Send the weekly report",
+          observation: "You sent the weekly report to your team 3 times.",
+          chatMessage:
+            "Create a rule: Remind me to send the weekly report every Friday.",
+        },
+        { type: "follow-up-reminders", threadCount: 2, draftsNudges: true },
+      ]);
+      expect(prisma.assistantPatternSuggestion.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { emailAccountId: "account-1", status: "PENDING" },
+        }),
+      );
     });
   });
 

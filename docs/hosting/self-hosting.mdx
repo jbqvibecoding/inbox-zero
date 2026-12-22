@@ -146,6 +146,7 @@ The Docker Compose setup includes a `cron` container that handles these schedule
 | **Approval expiry** | Every hour | `/api/cron/approval-expiry` | Expires rule actions set to "Ask me first" that nobody approved or rejected within 7 days |
 | **Retention cleanup** | Daily | `/api/cron/reasoning-retention`, `/api/cron/mobile-push-retention`, `/api/cron/email-send-operation-retention`, `/api/cron/draft-cleanup` | Redacts or deletes expired AI reasoning, sent-draft text, push records, send operations, and unused AI drafts |
 | **Chat memory tidy** | Daily | `/api/cron/chat-memory-consolidation` | Merges duplicate chat memories and removes ones a newer memory replaced, for accounts with AI access |
+| **Repeated task suggestions** | Daily | `/api/cron/assistant-patterns` | Looks at each active chat user's sent mail once a week for repeated tasks to suggest automating, for accounts with AI access |
 | **Inbox health emails** | Daily | `/api/resend/inbox-health/all` | Sends inbox health emails when Resend is configured |
 | **Weekly summary emails** | Weekly | `/api/resend/summary/all` | Sends weekly summary emails when Resend is configured |
 
@@ -171,6 +172,9 @@ If you previously scheduled `/api/cron/reasoning-retention` or `/api/cron/draft-
 
 # Chat memory tidy - daily (merges duplicate chat memories)
 30 4 * * * curl -s -X GET "https://yourdomain.com/api/cron/chat-memory-consolidation" -H "Authorization: Bearer YOUR_CRON_SECRET"
+
+# Repeated task suggestions - daily (each account is looked at once a week)
+15 5 * * * curl -s -X GET "https://yourdomain.com/api/cron/assistant-patterns" -H "Authorization: Bearer YOUR_CRON_SECRET"
 
 # Push notification and send operation retention - daily
 30 3 * * * curl -s -X GET "https://yourdomain.com/api/cron/mobile-push-retention" -H "Authorization: Bearer YOUR_CRON_SECRET"

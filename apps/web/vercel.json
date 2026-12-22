@@ -96,6 +96,16 @@
         }
       ]
     },
+    "app/api/cron/assistant-patterns/account/queue/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "assistant-patterns",
+          "retryAfterSeconds": 60,
+          "maxDeliveries": 3
+        }
+      ]
+    },
     "app/api/resend/inbox-health/queue/route.ts": {
       "experimentalTriggers": [
         {
@@ -172,6 +182,10 @@
     {
       "path": "/api/cron/chat-memory-consolidation",
       "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/cron/assistant-patterns",
+      "schedule": "15 5 * * *"
     },
     {
       "path": "/api/cron/approval-expiry",

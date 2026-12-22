@@ -5,6 +5,7 @@ import { isUnsubscribeSuggestion } from "@/app/(app)/[emailAccountId]/bulk-unsub
 import { env } from "@/env";
 import {
   type ActionType,
+  AssistantPatternSuggestionStatus,
   ClassificationFeedbackEventType,
   ThreadTrackerType,
 } from "@/generated/prisma/enums";
@@ -59,13 +60,20 @@ type AssistantSuggestion =
       ruleName: string;
       actionType: ActionType;
     }
+  | {
+      type: "repeated-task";
+      id: string;
+      title: string;
+      observation: string;
+      chatMessage: string;
+    }
   | { type: "follow-up-reminders"; threadCount: number; draftsNudges: boolean }
   | { type: "rarely-read-senders"; topSender: string; senderCount: number }
   | { type: "morning-briefing" };
 
-// Cards for the chat home page, built from what the app already records.
-// "Not now" hides a card until new evidence arrives; each detector decides
-// what counts as new.
+// Cards for the chat home page, built from what the app already records and
+// the weekly look for repeated tasks in sent mail. "Not now" hides a card
+// until new evidence arrives; each detector decides what counts as new.
 export async function getAssistantSuggestions({
   emailAccountId,
   userId,
@@ -97,28 +105,39 @@ export async function getAssistantSuggestions({
     dismissals.map((dismissal) => [dismissal.key, dismissal.dismissedAt]),
   );
 
-  const [ruleCorrections, stopAsking, followUpReminders, morningBriefing] =
-    await Promise.all([
-      getRuleCorrectionSuggestions({ emailAccountId, dismissedAt, now }),
-      getStopAskingCards({ emailAccountId }),
-      getFollowUpRemindersSuggestion({
-        emailAccountId,
-        emailAccount,
-        dismissedAt: dismissedAt.get(
-          getSuggestionDismissalKey({ type: "follow-up-reminders" }),
-        ),
-        now,
-      }),
-      getMorningBriefingSuggestion({
-        emailAccountId,
-        userId,
-        dismissed: dismissedAt.has(
-          getSuggestionDismissalKey({ type: "morning-briefing" }),
-        ),
-      }),
-    ]);
+  const [
+    ruleCorrections,
+    stopAsking,
+    repeatedTasks,
+    followUpReminders,
+    morningBriefing,
+  ] = await Promise.all([
+    getRuleCorrectionSuggestions({ emailAccountId, dismissedAt, now }),
+    getStopAskingCards({ emailAccountId }),
+    getRepeatedTaskSuggestions({ emailAccountId }),
+    getFollowUpRemindersSuggestion({
+      emailAccountId,
+      emailAccount,
+      dismissedAt: dismissedAt.get(
+        getSuggestionDismissalKey({ type: "follow-up-reminders" }),
+      ),
+      now,
+    }),
+    getMorningBriefingSuggestion({
+      emailAccountId,
+      userId,
+      dismissed: dismissedAt.has(
+        getSuggestionDismissalKey({ type: "morning-briefing" }),
+      ),
+    }),
+  ]);
 
-  const leading = [...ruleCorrections, ...stopAsking, ...followUpReminders];
+  const leading = [
+    ...ruleCorrections,
+    ...stopAsking,
+    ...repeatedTasks,
+    ...followUpReminders,
+  ];
 
   // Sender stats are the costliest check, so skip them when the cards ranked
   // above already fill the feed.
@@ -224,6 +243,36 @@ async function getStopAskingCards({
     ruleName,
     actionType,
   }));
+}
+
+// Found by the weekly look at sent mail, which replaces pending ones each
+// time. Patterns with the most emails behind them come first.
+async function getRepeatedTaskSuggestions({
+  emailAccountId,
+}: {
+  emailAccountId: string;
+}): Promise<AssistantSuggestion[]> {
+  const patterns = await prisma.assistantPatternSuggestion.findMany({
+    where: { emailAccountId, status: AssistantPatternSuggestionStatus.PENDING },
+    select: {
+      id: true,
+      title: true,
+      observation: true,
+      ruleRequest: true,
+      evidenceMessageIds: true,
+    },
+    orderBy: { id: "asc" },
+  });
+
+  return patterns
+    .sort((a, b) => b.evidenceMessageIds.length - a.evidenceMessageIds.length)
+    .map((pattern) => ({
+      type: "repeated-task",
+      id: pattern.id,
+      title: pattern.title,
+      observation: pattern.observation,
+      chatMessage: `Create a rule: ${pattern.ruleRequest}`,
+    }));
 }
 
 // Threads the user is waiting on, counted once each. After "Not now", the

@@ -247,6 +247,9 @@ cron:
     chat-memory-tidy:
       schedule: "30 4 * * *"
       path: /api/cron/chat-memory-consolidation
+    assistant-patterns:
+      schedule: "15 5 * * *"
+      path: /api/cron/assistant-patterns
     push-retention:
       schedule: "30 3 * * *"
       path: /api/cron/mobile-push-retention
