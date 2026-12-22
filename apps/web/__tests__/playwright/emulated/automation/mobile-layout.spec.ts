@@ -379,6 +379,61 @@ test("keeps the assistant address and Copy button on phones", async ({
   await capturePlaywrightCheckpoint(page, testInfo, "mobile-assistant-email");
 });
 
+test("keeps About you memories and their actions on phones", async ({
+  page,
+}, testInfo) => {
+  const emailAccountId = await getEmailAccountId(page);
+  const chatMemory =
+    "When Dana from Acme Logistics asks about the quarterly renewal, remind me to loop in procurement before replying.";
+  const replyMemory =
+    "Quote annual pricing to enterprise-procurement@acme-logistics.example first.";
+  await page.route("**/api/user/about-you", (route) =>
+    route.fulfill({
+      json: {
+        learnedWritingStyle: null,
+        learnedStylePreferenceCount: 0,
+        chatMemories: [
+          {
+            id: "mobile-chat-memory",
+            content: chatMemory,
+            createdAt: "2026-12-01T09:00:00.000Z",
+            chatId: "mobile-chat",
+          },
+        ],
+        chatMemoryCount: 1,
+        chatMemoriesTidiedAt: "2026-12-21T04:30:00.000Z",
+        replyMemories: [
+          {
+            id: "mobile-reply-memory",
+            content: replyMemory,
+            kind: "FACT",
+            scopeType: "SENDER",
+            scopeValue: "enterprise-procurement@acme-logistics.example",
+            updatedAt: "2026-12-02T09:00:00.000Z",
+            sourceCount: 3,
+            lastLearnedAt: "2026-12-02T09:00:00.000Z",
+            lastSentReply: null,
+          },
+        ],
+        replyMemoryCount: 1,
+      },
+    }),
+  );
+  await markAutomationOnboardingViewed(page);
+  await page.goto(`/${emailAccountId}/about-you`);
+
+  for (const content of [chatMemory, replyMemory]) {
+    const row = page.locator('[data-slot="item"]', { hasText: content });
+    await expect(row).toBeVisible();
+    await expectNoHorizontalOverflow(row);
+    await expectInViewportAfterScrolling(row, [
+      row.getByRole("button", { name: "Edit" }),
+      row.getByRole("button", { name: "Delete" }),
+    ]);
+  }
+  await capturePlaywrightCheckpoint(page, testInfo, "mobile-about-you");
+});
+
 async function expectNoHorizontalOverflow(locator: Locator) {
   await expect
     .poll(() =>
