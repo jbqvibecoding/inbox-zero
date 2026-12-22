@@ -390,7 +390,7 @@ function ChatMemoriesSection({
     <Section
       icon={<MessageSquareIcon className="size-5" />}
       title="Remembered from chat"
-      description="Things you asked your assistant to remember in chat. Used in chat only."
+      description="Things you asked your assistant to remember in chat. Used in chat only. Tidied nightly: duplicates are merged and memories a newer one replaced are removed."
     >
       {data.chatMemories.length === 0 ? (
         <ItemCard className="p-4">
@@ -442,6 +442,11 @@ function ChatMemoriesSection({
         shown={data.chatMemories.length}
         total={data.chatMemoryCount}
       />
+      {data.chatMemoriesTidiedAt && (
+        <MutedText className="text-xs">
+          Last tidied {formatDateSimple(new Date(data.chatMemoriesTidiedAt))}.
+        </MutedText>
+      )}
     </Section>
   );
 }

@@ -221,6 +221,8 @@ model EmailAccount {
   digestSchedule      Schedule?
   learnedWritingStyle String?
 
+  chatMemoriesTidiedAt DateTime? // Last nightly review of chat memories, whether or not anything changed
+
   userId    String
   user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
   accountId String  @unique

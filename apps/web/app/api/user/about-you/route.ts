@@ -33,7 +33,7 @@ async function getAboutYou({ emailAccountId }: { emailAccountId: string }) {
   ] = await Promise.all([
     prisma.emailAccount.findUnique({
       where: { id: emailAccountId },
-      select: { learnedWritingStyle: true },
+      select: { learnedWritingStyle: true, chatMemoriesTidiedAt: true },
     }),
     prisma.replyMemory.count({
       where: { emailAccountId, kind: ReplyMemoryKind.PREFERENCE },
@@ -82,6 +82,7 @@ async function getAboutYou({ emailAccountId }: { emailAccountId: string }) {
     learnedStylePreferenceCount,
     chatMemories,
     chatMemoryCount,
+    chatMemoriesTidiedAt: emailAccount?.chatMemoriesTidiedAt ?? null,
     replyMemories: replyMemories.map(({ _count, sources, ...memory }) => {
       const latestSource = sources[0];
       return {

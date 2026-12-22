@@ -86,6 +86,16 @@
         }
       ]
     },
+    "app/api/cron/chat-memory-consolidation/account/queue/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "queue/v2beta",
+          "topic": "chat-memory-consolidation",
+          "retryAfterSeconds": 60,
+          "maxDeliveries": 3
+        }
+      ]
+    },
     "app/api/resend/inbox-health/queue/route.ts": {
       "experimentalTriggers": [
         {
@@ -158,6 +168,10 @@
     {
       "path": "/api/cron/draft-cleanup",
       "schedule": "0 4 * * *"
+    },
+    {
+      "path": "/api/cron/chat-memory-consolidation",
+      "schedule": "30 4 * * *"
     },
     {
       "path": "/api/cron/approval-expiry",
