@@ -440,6 +440,55 @@ test("keeps About you memories and their actions on phones", async ({
   await capturePlaywrightCheckpoint(page, testInfo, "mobile-about-you");
 });
 
+test("keeps chat suggestion cards and their buttons on phones", async ({
+  page,
+}, testInfo) => {
+  const emailAccountId = await getEmailAccountId(page);
+  const ruleName = "ProjectReceiptNotificationsAndUpdates".repeat(2);
+  const patternTitle = "Forward supplier invoices to your accountant";
+  await routeActivePremium(page);
+  await page.route("**/api/user/assistant/suggestions", (route) =>
+    route.fulfill({
+      json: {
+        suggestions: [
+          {
+            type: "rule-corrections",
+            ruleId: "mobile-rule",
+            ruleName,
+            emailCount: 4,
+            chatMessage: `Help me fix my "${ruleName}" rule.`,
+          },
+          {
+            type: "repeated-task",
+            id: "mobile-pattern",
+            title: patternTitle,
+            observation:
+              "You forwarded 6 invoices to accountsreceivable.bookkeeping@northwindsupplies.example in the last month.",
+            chatMessage:
+              "Create a rule: When I receive an invoice, forward it to my accountant.",
+          },
+        ],
+      },
+    }),
+  );
+  await markAutomationOnboardingViewed(page);
+  await page.goto(`/${emailAccountId}/assistant`);
+
+  for (const [title, primaryButton] of [
+    [ruleName, "Fix with chat"],
+    [patternTitle, "Set it up"],
+  ]) {
+    const card = page.getByRole("listitem").filter({ hasText: title });
+    await expect(card).toBeVisible({ timeout: 60_000 });
+    await expectNoHorizontalOverflow(card);
+    await expectInViewportAfterScrolling(card, [
+      card.getByRole("button", { name: primaryButton }),
+      card.getByRole("button", { name: "Not now" }),
+    ]);
+  }
+  await capturePlaywrightCheckpoint(page, testInfo, "mobile-chat-suggestions");
+});
+
 async function expectNoHorizontalOverflow(locator: Locator) {
   await expect
     .poll(() =>
