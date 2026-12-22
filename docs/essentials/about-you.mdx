@@ -1,0 +1,61 @@
+---
+title: 'About You'
+description: 'See, fix, and remove what your assistant knows about you.'
+icon: 'user'
+---
+
+The **About you** page gathers everything your assistant knows about you in one place, with where each item came from and what it's used for. Open **About you** in the left sidebar or visit [About you](https://www.getinboxzero.com/about-you).
+
+Like settings, the page applies to the email account you have selected.
+
+## Your instructions
+
+What you've told your assistant directly:
+
+| Item | Used for |
+| --- | --- |
+| **Personal instructions** | Sorting your email, drafting replies, and chat |
+| **Writing style** | Drafting replies in your voice |
+| **Knowledge base** | Reference material for drafting replies. Available while auto draft replies are on. |
+
+These are the same settings as on the [Assistant Settings](/essentials/assistant-settings) page, and editing them in either place changes both.
+
+## Learned from your replies
+
+When you edit an AI draft before you send it, your assistant learns from your changes. This section is hidden when drafting is turned off.
+
+- **Learned writing style**: A summary of how you write, built from your edits. It's used to draft replies when you haven't set a writing style yourself; otherwise it's only a hint. Select **Reset** to clear it and the evidence behind it, so learning starts over from your next edits.
+- **Facts and procedures**: Things your edits taught the assistant, such as a price you always quote or a step you always take. They're grouped by who they apply to: everyone, specific people, specific companies, or specific topics. Each shows how many of your replies it was learned from and when. With Gmail, select the email icon to open the latest reply it came from.
+
+## Remembered from chat
+
+Things you asked your assistant to remember in [AI Chat](/essentials/ai-chat). Chat memories are used in chat only. Each memory shows when it was saved, with a link back to the chat it came from.
+
+Deleting a chat also removes the memories saved in it.
+
+### Forget from chat
+
+You can also ask the assistant to forget something, such as "Forget that I prefer morning meetings" or "Stop remembering anything about Acme". The assistant finds the matching memories and lists them on a card. Nothing is removed until you select **Forget**.
+
+From Slack, Teams, Telegram, or email, open the conversation in Inbox Zero to confirm. Chat app conversations appear in your AI Chat history, and the assistant's email replies include a link to the conversation.
+
+### Nightly tidying
+
+Each night, Inbox Zero tidies the chat memories of accounts with AI access:
+
+- Memories that say the same thing are merged into one that keeps every detail.
+- A memory that a newer one replaced, such as a preference you later changed, is removed.
+
+When it's unsure, it leaves memories as they are, and it never merges memories about different people or topics. The page shows when your memories were last tidied.
+
+<Note>
+On a self-hosted instance, tidying runs from the `/api/cron/chat-memory-consolidation` job. See [Self-Hosting](/hosting/self-hosting).
+</Note>
+
+## Sorting patterns
+
+Senders and email types that consistently match the same rule. Select **View** to edit or remove them. See [Learned patterns](/essentials/assistant-settings#learned-patterns).
+
+## Edit or delete a memory
+
+Select the pencil icon next to a memory to change its wording, or the trash icon to delete it. Your assistant uses the change from then on. The page lists up to 200 of the most recent memories in each section.
