@@ -56,7 +56,7 @@ test("refreshes date groups after midnight when the tab resumes", async ({
 test("switches between list and split reading layouts", async ({
   page,
 }, testInfo) => {
-  const { conversations } = await openMail(page);
+  const { conversations, emailAccountId } = await openMail(page);
   const emptyReader = page.getByText("Nothing selected", { exact: true });
   await expect(emptyReader).toBeHidden();
 
@@ -90,6 +90,7 @@ test("switches between list and split reading layouts", async ({
   await page.getByRole("button", { name: "Switch list or split view" }).click();
   await page.keyboard.press("Escape");
   await expect(conversations).toBeVisible();
+  await expectStoredPreferences(page, emailAccountId, { layout: "LIST" });
 });
 
 test("uses the split reading layout in All Accounts", async ({
@@ -125,6 +126,7 @@ test("uses the split reading layout in All Accounts", async ({
     await page.keyboard.press("Escape");
     await layoutToggle.click();
     await expect(emptyReader).toBeHidden();
+    await expectStoredPreferences(page, emailAccountId, { layout: "LIST" });
   } finally {
     await deleteSecondEmailAccount(secondAccount.accountId);
   }
@@ -133,7 +135,7 @@ test("uses the split reading layout in All Accounts", async ({
 test("resizes the split-layout email list and remembers the width", async ({
   page,
 }, testInfo) => {
-  const { conversations } = await openMail(page);
+  const { conversations, emailAccountId } = await openMail(page);
   const layoutToggle = page.getByRole("button", {
     name: "Switch list or split view",
   });
@@ -173,6 +175,7 @@ test("resizes the split-layout email list and remembers the width", async ({
   await layoutToggle.click();
   await page.keyboard.press("Escape");
   await expect(emptyReader).toBeHidden();
+  await expectStoredPreferences(page, emailAccountId, { layout: "LIST" });
 });
 
 test("expands and shortens the conversation preview text", async ({
@@ -193,7 +196,9 @@ test("expands and shortens the conversation preview text", async ({
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
   }
-  await expectStoredPreview(page, emailAccountId, false);
+  await expectStoredPreferences(page, emailAccountId, {
+    expandedPreview: false,
+  });
 
   const row = conversations.getByRole("option").first();
   const shortHeight = await rowHeight(row);
@@ -206,35 +211,38 @@ test("expands and shortens the conversation preview text", async ({
   await capturePlaywrightCheckpoint(page, testInfo, "mail-expanded-preview");
 
   // The preference is stored per account, so a reload has to keep it on.
-  await expectStoredPreview(page, emailAccountId, true);
+  await expectStoredPreferences(page, emailAccountId, {
+    expandedPreview: true,
+  });
   await page.reload({ waitUntil: "domcontentloaded" });
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
 
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await expect.poll(async () => await rowHeight(row)).toBe(shortHeight);
-  await expectStoredPreview(page, emailAccountId, false);
+  await expectStoredPreferences(page, emailAccountId, {
+    expandedPreview: false,
+  });
 });
 
 /**
- * Waits on the stored preference rather than the action's response, so a
- * concurrent server action can't settle the wait early and let a reload abort
- * the write that is still in flight.
+ * Waits on the stored preferences rather than the action's response, so a
+ * concurrent server action can't settle the wait early and let a reload, or the
+ * end of the test, abort the write that is still in flight.
  */
-async function expectStoredPreview(
+async function expectStoredPreferences(
   page: Page,
   emailAccountId: string,
-  expected: boolean,
+  expected: Partial<Pick<MailSettingsResponse, "expandedPreview" | "layout">>,
 ) {
   await expect
     .poll(async () => {
       const response = await page.request.get("/api/mail/settings", {
         headers: { [EMAIL_ACCOUNT_HEADER]: emailAccountId },
       });
-      const settings = (await response.json()) as MailSettingsResponse;
-      return settings.expandedPreview;
+      return (await response.json()) as MailSettingsResponse;
     })
-    .toBe(expected);
+    .toMatchObject(expected);
 }
 
 async function rowHeight(row: Locator) {
