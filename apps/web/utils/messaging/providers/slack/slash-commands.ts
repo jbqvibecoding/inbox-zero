@@ -1,19 +1,18 @@
-import {
-  convertToModelMessages,
-  readUIMessageStream,
-  type UIMessage,
-} from "ai";
+import { readUIMessageStream, type UIMessage } from "ai";
 import { createHmac } from "node:crypto";
+import { convertToUIMessages } from "@/components/assistant-chat/helpers";
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
 import { MessagingProvider } from "@/generated/prisma/enums";
 import { aiProcessAssistantChat } from "@/utils/ai/assistant/chat";
+import { toModelConversation } from "@/utils/ai/assistant/chat-history";
 import { getRecentChatMemories } from "@/utils/ai/assistant/get-recent-chat-memories";
 import { getInboxStatsForChatContext } from "@/utils/ai/assistant/get-inbox-stats-for-chat-context";
 import {
   mergeSeenRulesRevision,
   saveLastSeenRulesRevision,
 } from "@/utils/ai/assistant/chat-seen-rules-revision";
+import { getChatName } from "@/utils/chat/chat-name";
 import type { Logger } from "@/utils/logger";
 import { normalizeMessagingAssistantText } from "@/utils/messaging/chat-sdk/bot";
 import { PROMPT_COMMANDS } from "@/utils/messaging/prompt-commands";
@@ -134,7 +133,7 @@ async function runSlackSlashCommandAi({
 
   const chat = await prisma.chat.upsert({
     where: { id: chatId },
-    create: { id: chatId, emailAccountId },
+    create: { id: chatId, emailAccountId, name: getChatName(messageText) },
     update: {},
     select: {
       id: true,
@@ -161,13 +160,7 @@ async function runSlackSlashCommandAi({
     throw new Error("Slack slash command chat ownership mismatch");
   }
 
-  const existingMessages: UIMessage[] = [...chat.messages]
-    .reverse()
-    .map((m) => ({
-      id: m.id,
-      role: m.role as UIMessage["role"],
-      parts: m.parts as UIMessage["parts"],
-    }));
+  const existingMessages = convertToUIMessages([...chat.messages].reverse());
 
   const userMessageId = `slack-cmd-${crypto.randomUUID()}`;
   const newUserMessage: UIMessage = {
@@ -202,10 +195,16 @@ async function runSlackSlashCommandAi({
   ]);
 
   const result = await aiProcessAssistantChat({
-    messages: await convertToModelMessages([
-      ...existingMessages,
-      newUserMessage,
-    ]),
+    ...(await toModelConversation({
+      messages: [
+        ...existingMessages,
+        {
+          ...newUserMessage,
+          metadata: { createdAt: new Date().toISOString() },
+        },
+      ],
+      timezone: emailAccountUser.timezone,
+    })),
     emailAccountId,
     user: emailAccountUser,
     chatId: chat.id,

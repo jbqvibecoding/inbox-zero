@@ -44,7 +44,14 @@ const result: RoutineResult = {
   items: [
     {
       text: "Reply to Ana about the contract",
-      email: { messageId: "m-1", threadId: "t-1", externalUrl: null },
+      email: {
+        messageId: "m-1",
+        threadId: "t-1",
+        externalUrl: null,
+        from: "Ana Ruiz <ana@example.com>",
+        subject: "Contract",
+        date: "2026-12-15T12:00:00.000Z",
+      },
     },
     { text: "Book travel for Monday", email: null },
   ],
@@ -176,6 +183,14 @@ describe("deliverRoutine", () => {
     await expect(
       deliver({ email: true, chats: [createChat(MessagingProvider.SLACK)] }),
     ).resolves.toContain("Morning briefing");
+  });
+
+  it("has nothing to send for a routine that only goes to its chat", async () => {
+    await expect(deliver({ email: false, chats: [] })).resolves.toContain(
+      "Morning briefing",
+    );
+    expect(sendAutomationMessage).not.toHaveBeenCalled();
+    expect(sendNotificationEmail).not.toHaveBeenCalled();
   });
 
   it("fails when no destination received the routine", async () => {

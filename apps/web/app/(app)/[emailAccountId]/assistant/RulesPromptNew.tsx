@@ -80,7 +80,7 @@ function RulesPromptForm({
 }) {
   const { mutate } = useRules();
   const { userLabels, isLoading: isLoadingLabels } = useLabels();
-  const { chat, submitTextMessage } = useChat();
+  const { startThread } = useChat();
   const { isMobile, setOpen, setOpenMobile } = useSidebar();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -100,19 +100,12 @@ function RulesPromptForm({
       return;
     }
 
-    if (chat.status !== "ready") {
-      toastError({
-        description: "Please wait for the current chat response to finish.",
-      });
-      return;
-    }
-
     setIsSubmitting(true);
     openChatSidebar({ isMobile, setOpen, setOpenMobile });
 
     let submitted = false;
     try {
-      await submitTextMessage(`Create these email rules:\n\n${prompt}`);
+      await startThread(`Create these email rules:\n\n${prompt}`);
       submitted = true;
       onSubmitted?.();
     } catch {
@@ -121,14 +114,7 @@ function RulesPromptForm({
     } finally {
       if (!submitted || !onSubmitted) setIsSubmitting(false);
     }
-  }, [
-    chat.status,
-    isMobile,
-    onSubmitted,
-    setOpen,
-    setOpenMobile,
-    submitTextMessage,
-  ]);
+  }, [isMobile, onSubmitted, setOpen, setOpenMobile, startThread]);
 
   const addExamplePrompt = useCallback((example: string) => {
     editorRef.current?.appendText(`\n* ${example.trim()}`);

@@ -3,7 +3,6 @@
 import { useEffect } from "react";
 import { type SubmitHandler, useForm } from "react-hook-form";
 import { useAction } from "next-safe-action/hooks";
-import { useSWRConfig } from "swr";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Button } from "@/components/ui/button";
 import {
@@ -39,7 +38,6 @@ export function RenameChatDialog({
   onRenamed: () => void;
 }) {
   const { emailAccountId } = useAccount();
-  const { mutate: globalMutate } = useSWRConfig();
 
   const {
     register,
@@ -62,7 +60,6 @@ export function RenameChatDialog({
       onSuccess: () => {
         toastSuccess({ description: "Chat renamed." });
         onRenamed();
-        globalMutate(`/api/chats/${chatId}`);
         onOpenChange(false);
       },
       onError: (error) => {

@@ -7,7 +7,6 @@ import {
   updateRoutineBody,
 } from "@/utils/actions/routines.validation";
 import { actionClient } from "@/utils/actions/safe-action";
-import { getRoutineDestinations } from "@/utils/automation-jobs/deliver";
 import { enqueueAutomationJobRun } from "@/utils/automation-jobs/enqueue";
 import {
   assertCanUseRoutines,
@@ -73,8 +72,6 @@ export const runRoutineNowAction = actionClient
         select: {
           id: true,
           enabled: true,
-          sendEmail: true,
-          sendToChat: true,
           // A run older than an hour is skipped as stale, so it can't block.
           runs: {
             where: {
@@ -95,16 +92,6 @@ export const runRoutineNowAction = actionClient
       if (!routine.enabled) throw new SafeError("Turn the routine on first");
       if (routine.runs.length > 0) {
         throw new SafeError("This routine is already running");
-      }
-
-      const destinations = await getRoutineDestinations({
-        routine,
-        emailAccountId,
-      });
-      if (!destinations.email && destinations.chats.length === 0) {
-        throw new SafeError(
-          "Turn on Routines for a chat app, or send this routine by email",
-        );
       }
 
       const run = await prisma.automationJobRun.create({

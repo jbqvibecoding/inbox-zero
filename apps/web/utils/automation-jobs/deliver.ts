@@ -76,7 +76,8 @@ export async function getRoutineDestinations({
 }
 
 // Sends to every destination at once. One failed app doesn't stop the others;
-// the run only fails when nothing was delivered.
+// the run only fails when none of them got the result. A routine with no
+// destination is only saved to its chat.
 export async function deliverRoutine({
   destinations,
   runId,
@@ -164,7 +165,7 @@ export async function deliverRoutine({
   for (const failure of failures) {
     logger.error("Routine delivery failed", { error: failure.reason });
   }
-  if (failures.length === results.length) {
+  if (failures.length > 0 && failures.length === results.length) {
     throw new Error("Routine could not be delivered to any destination");
   }
 

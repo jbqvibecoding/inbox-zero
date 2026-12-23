@@ -4,7 +4,7 @@ description: 'Scheduled AI briefings on your inbox, calendar, and follow-ups.'
 icon: 'alarm-clock'
 ---
 
-A routine runs on a schedule you choose. Each time, AI reviews your inbox, calendar, and follow-ups, then sends you only what needs your attention, by email or in a chat app.
+A routine runs on a schedule you choose. Each time, AI reviews your inbox, calendar, and follow-ups, then tells you only what needs your attention. Every result is saved in the routine's own chat, where you can ask about it, and can also be sent by email or to a chat app.
 
 <Note>
 Routines require an active premium plan. Without one, you can still turn routines off and delete them.
@@ -14,7 +14,7 @@ Routines require an active premium plan. Without one, you can still turn routine
 
 1. Open the [Routines tab](https://www.getinboxzero.com/automation?tab=routines) on the **Assistant** page.
 2. Pick a template, or choose **Start from scratch**. Once you have a routine, use **New routine** above the list instead.
-3. Edit the name and instructions, choose the days and time, and choose where to send it.
+3. Edit the name and instructions, choose the days and time, and choose whether to also send it by email or to chat apps.
 4. Select **Create routine**.
 
 Each email account can have up to 10 routines.
@@ -47,6 +47,12 @@ When the instructions need more, the routine can also search your email, read a 
 
 The result is a one-sentence headline and up to five items, most important first. An item about a specific email links to it. When nothing needs you, the routine says so rather than padding the list. Results are AI-generated and may contain mistakes.
 
+## Read Results in Chat
+
+Each routine keeps its results in a chat of its own in [AI Chat](/essentials/ai-chat), with a line showing when each one ran. Reply there to ask about a result or act on it, for example "Draft the reply to Sarah". What you write in the chat doesn't change the next run. To change what a routine covers, edit it or ask the assistant to.
+
+Select **Open chat** on the routine to open it; the button appears after the first run. A dot in Chat marks results you haven't opened. If you delete the chat, the next run starts a new one. Deleting the routine keeps its chat.
+
 ## Schedule and Time Zone
 
 Choose one or more days and a time. Times use your account time zone, shown in the editor. Inbox Zero fills it in from your browser if it isn't set yet, and you can change it in the **Timezone** section of the **Calendars** page.
@@ -55,20 +61,22 @@ Scheduled check-ins from before routines existed are now routines. Each keeps it
 
 ## Delivery
 
-- **Email** sends the routine to the address of the email account.
-- **Chat apps** sends it to every connected Slack, Microsoft Teams, or Telegram account where **Routines** is turned on. Turn it on at the bottom of the Routines tab or on [Channels](/essentials/channels). In Slack, you also choose a direct message or a private channel.
+Besides saving it to the routine's chat, a routine can send each result to:
 
-A routine can use both. If a run has nowhere to go, for example because it only sends to chat apps and no app has Routines turned on, it is skipped, and the list shows why.
+- **Email**: the address of the email account.
+- **Chat apps**: every connected Slack, Microsoft Teams, or Telegram account where **Routines** is turned on. Turn it on at the bottom of the Routines tab or on [Channels](/essentials/channels). In Slack, you also choose a direct message or a private channel.
+
+You can use both, or neither. If chat apps are on but no app has Routines turned on, the routine still runs, and the list shows that no chat app has it on.
 
 ## Manage Routines
 
 The list shows each routine's schedule, where it goes, its next run, and how the last run went. Use the switch to turn a routine on or off. Its menu has:
 
 - **Edit**
-- **Send now**: runs a routine that's on right away. It usually arrives within a minute or two.
+- **Run now**: runs a routine that's on right away. The result is usually ready within a minute or two.
 - **Delete**
 
-If a run fails, the routine tries again at its next scheduled time.
+If a run fails, the routine tries again at its next scheduled time. When only the sending failed, the result is still in the routine's chat.
 
 ## Ask the Assistant
 

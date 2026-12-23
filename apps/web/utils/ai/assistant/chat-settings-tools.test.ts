@@ -508,8 +508,6 @@ describe("chat settings tools", () => {
         enabled: false,
         cronExpression: "0 8 * * 1-5",
         timezone: null,
-        sendEmail: true,
-        sendToChat: true,
       },
     });
     expect(mockGetUserPremium).not.toHaveBeenCalled();

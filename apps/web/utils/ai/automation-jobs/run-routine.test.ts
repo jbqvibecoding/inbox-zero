@@ -120,6 +120,9 @@ describe("aiRunRoutine", () => {
                       messageId: "m-search",
                       threadId: "t-search",
                       externalUrl: null,
+                      from: "Ben <ben@example.com>",
+                      subject: "Pricing",
+                      date: "Tue, 15 Dec 2026 09:30:00 -0800",
                     },
                   ],
                 },
@@ -143,6 +146,9 @@ describe("aiRunRoutine", () => {
             messageId: "m-context",
             threadId: "t-context",
             externalUrl: null,
+            from: "sender@example.com",
+            subject: "Hello",
+            date: "2026-12-15T12:00:00.000Z",
           },
         },
         {
@@ -151,6 +157,9 @@ describe("aiRunRoutine", () => {
             messageId: "m-search",
             threadId: "t-search",
             externalUrl: null,
+            from: "Ben <ben@example.com>",
+            subject: "Pricing",
+            date: "2026-12-15T17:30:00.000Z",
           },
         },
         { text: "Confirm the venue", email: null },
@@ -183,11 +192,11 @@ describe("aiRunRoutine", () => {
       items: [
         {
           text: "Reply to Ana Ruiz: Contract",
-          email: { messageId: "m-1", threadId: "t-1", externalUrl: null },
+          email: expect.objectContaining({ messageId: "m-1", threadId: "t-1" }),
         },
         {
           text: "Reply to ben@example.com: Pricing",
-          email: { messageId: "m-2", threadId: "t-2", externalUrl: null },
+          email: expect.objectContaining({ messageId: "m-2", threadId: "t-2" }),
         },
       ],
     });

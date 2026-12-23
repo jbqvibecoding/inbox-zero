@@ -13,12 +13,7 @@ const routineFields = {
   sendToChat: z.boolean(),
 };
 
-export const createRoutineBody = z
-  .object(routineFields)
-  .refine((routine) => routine.sendEmail || routine.sendToChat, {
-    message: "Choose email, chat apps, or both",
-    path: ["sendToChat"],
-  });
+export const createRoutineBody = z.object(routineFields);
 export type CreateRoutineBody = z.infer<typeof createRoutineBody>;
 
 export const updateRoutineBody = z.object({

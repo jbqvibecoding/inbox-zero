@@ -12,7 +12,7 @@ export function useRoutines() {
   return useSWR<GetRoutinesResponse>(
     getAccountScopedKey("/api/user/routines", emailAccountId),
     {
-      // Keeps "Send now" progress current until the run finishes.
+      // Keeps the status current until a run finishes.
       refreshInterval: (data) =>
         data?.routines.some((routine) => isRoutineRunInProgress(routine))
           ? IN_PROGRESS_REFRESH_MS

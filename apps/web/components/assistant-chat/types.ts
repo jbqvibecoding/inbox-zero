@@ -31,12 +31,7 @@ import type {
   SearchMemoriesTool,
 } from "@/utils/ai/assistant/chat-memory-tools";
 import type { GetCalendarEventsTool } from "@/utils/ai/assistant/chat-calendar-tools";
-
-// export type DataPart = { type: "append-message"; message: string };
-
-// export const messageMetadataSchema = z.object({ createdAt: z.string() });
-
-// export type MessageMetadata = z.infer<typeof messageMetadataSchema>;
+import type { RoutineRunData } from "@/utils/automation-jobs/thread";
 
 export type ChatTools = {
   getAssistantCapabilities: GetAssistantCapabilitiesTool;
@@ -69,21 +64,9 @@ export type ChatTools = {
   readAttachment: ReadAttachmentTool;
 };
 
-// biome-ignore lint/complexity/noBannedTypes: ignore
-export type CustomUIDataTypes = {
-  // textDelta: string;
-  // // suggestion: Suggestion;
-  // appendMessage: string;
-  // id: string;
-  // title: string;
-  // clear: null;
-  // finish: null;
-  // ruleId: string | null;
-};
-
 export type ChatMessage = UIMessage<
-  // biome-ignore lint/complexity/noBannedTypes: ignore
-  {}, // MessageMetadata,
-  CustomUIDataTypes,
+  // Missing until the message is loaded from the database.
+  { createdAt?: string },
+  { routineRun: RoutineRunData },
   ChatTools
 >;

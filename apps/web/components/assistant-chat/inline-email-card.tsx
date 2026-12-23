@@ -447,7 +447,7 @@ export function InlineEmailCard({
             </div>
           )
         ) : (
-          <span className="min-w-0 flex-1 truncate">{children}</span>
+          <span className="min-w-0 flex-1">{children}</span>
         )}
 
         <div className="flex shrink-0 items-center gap-0.5">

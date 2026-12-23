@@ -47,13 +47,28 @@ type Suggestion = GetAssistantSuggestionsResponse["suggestions"][number];
 // Renders nothing while loading or on error, so the centered new-chat layout
 // doesn't jump for a feed that may be empty.
 export function AssistantSuggestions({
-  onChatMessage,
+  onSendMessage,
+  onStartThread,
 }: {
-  onChatMessage: (text: string) => void;
+  onSendMessage: (text: string) => void;
+  onStartThread: (text: string) => void;
 }) {
   const { hasAiAccess } = usePremium();
   const { data, mutate } = useAssistantSuggestions({ enabled: hasAiAccess });
   if (!data?.suggestions.length) return null;
+
+  // A card that was acted on is dropped from the cached feed right away;
+  // otherwise the main chat shows it again until the feed reloads.
+  const removeFromFeed = (suggestion: Suggestion) =>
+    mutate(
+      (current) =>
+        current && {
+          suggestions: current.suggestions.filter(
+            (item) => item !== suggestion,
+          ),
+        },
+      { revalidate: false },
+    );
 
   return (
     <section aria-label="Suggestions" className="mt-8">
@@ -65,20 +80,13 @@ export function AssistantSuggestions({
           <SuggestionCard
             key={getSuggestionKey(suggestion)}
             suggestion={suggestion}
-            onChatMessage={(text) => {
-              // The chat takes the feed's place, so drop the card from the
-              // cached feed now; otherwise the next new chat shows it until
-              // the feed reloads.
-              mutate(
-                (current) =>
-                  current && {
-                    suggestions: current.suggestions.filter(
-                      (item) => item !== suggestion,
-                    ),
-                  },
-                { revalidate: false },
-              );
-              onChatMessage(text);
+            onSendMessage={(text) => {
+              removeFromFeed(suggestion);
+              onSendMessage(text);
+            }}
+            onStartThread={(text) => {
+              removeFromFeed(suggestion);
+              onStartThread(text);
             }}
             onChanged={() => mutate()}
           />
@@ -90,11 +98,13 @@ export function AssistantSuggestions({
 
 function SuggestionCard({
   suggestion,
-  onChatMessage,
+  onSendMessage,
+  onStartThread,
   onChanged,
 }: {
   suggestion: Suggestion;
-  onChatMessage: (text: string) => void;
+  onSendMessage: (text: string) => void;
+  onStartThread: (text: string) => void;
   onChanged: () => void;
 }) {
   const { emailAccountId } = useAccount();
@@ -142,7 +152,8 @@ function SuggestionCard({
       <ItemActions className="ml-auto">
         <PrimaryAction
           suggestion={suggestion}
-          onChatMessage={onChatMessage}
+          onSendMessage={onSendMessage}
+          onStartThread={onStartThread}
           onChanged={onChanged}
           onClick={() => track("primary")}
         />
@@ -171,12 +182,14 @@ function SuggestionCard({
 
 function PrimaryAction({
   suggestion,
-  onChatMessage,
+  onSendMessage,
+  onStartThread,
   onChanged,
   onClick,
 }: {
   suggestion: Suggestion;
-  onChatMessage: (text: string) => void;
+  onSendMessage: (text: string) => void;
+  onStartThread: (text: string) => void;
   onChanged: () => void;
   onClick: () => void;
 }) {
@@ -187,7 +200,7 @@ function PrimaryAction({
       return (
         <FixWithChatButton
           suggestion={suggestion}
-          onChatMessage={onChatMessage}
+          onStartThread={onStartThread}
           onClick={onClick}
         />
       );
@@ -203,7 +216,7 @@ function PrimaryAction({
       return (
         <SetUpPatternButton
           suggestion={suggestion}
-          onChatMessage={onChatMessage}
+          onSendMessage={onSendMessage}
           onClick={onClick}
         />
       );
@@ -287,11 +300,11 @@ function StopAskingButton({
 // back only when more corrections arrive.
 function FixWithChatButton({
   suggestion,
-  onChatMessage,
+  onStartThread,
   onClick,
 }: {
   suggestion: Extract<Suggestion, { type: "rule-corrections" }>;
-  onChatMessage: (text: string) => void;
+  onStartThread: (text: string) => void;
   onClick: () => void;
 }) {
   const { emailAccountId } = useAccount();
@@ -305,7 +318,7 @@ function FixWithChatButton({
       onClick={() => {
         onClick();
         execute(getDismissInput(suggestion));
-        onChatMessage(suggestion.chatMessage);
+        onStartThread(suggestion.chatMessage);
       }}
     >
       Fix with chat
@@ -315,11 +328,11 @@ function FixWithChatButton({
 
 function SetUpPatternButton({
   suggestion,
-  onChatMessage,
+  onSendMessage,
   onClick,
 }: {
   suggestion: Extract<Suggestion, { type: "repeated-task" }>;
-  onChatMessage: (text: string) => void;
+  onSendMessage: (text: string) => void;
   onClick: () => void;
 }) {
   const { emailAccountId } = useAccount();
@@ -333,7 +346,7 @@ function SetUpPatternButton({
       onClick={() => {
         onClick();
         execute({ id: suggestion.id, decision: "ACCEPTED" });
-        onChatMessage(suggestion.chatMessage);
+        onSendMessage(suggestion.chatMessage);
       }}
     >
       Set it up

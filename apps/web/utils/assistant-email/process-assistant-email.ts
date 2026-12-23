@@ -1,8 +1,11 @@
-import { convertToModelMessages, type UIMessage } from "ai";
+import type { UIMessage } from "ai";
+import { convertToUIMessages } from "@/components/assistant-chat/helpers";
+import type { ChatMessage } from "@/components/assistant-chat/types";
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
 import { ASSISTANT_CHAT_MAX_TEXT_LENGTH } from "@/utils/actions/assistant-chat.validation";
 import { aiProcessAssistantChat } from "@/utils/ai/assistant/chat";
+import { toModelConversation } from "@/utils/ai/assistant/chat-history";
 import {
   mergeSeenRulesRevision,
   saveLastSeenRulesRevision,
@@ -144,13 +147,7 @@ export async function processAssistantEmail({
       throw error;
     }
 
-    const existingMessages: UIMessage[] = [...chat.messages]
-      .reverse()
-      .map((chatMessage) => ({
-        id: chatMessage.id,
-        role: chatMessage.role as UIMessage["role"],
-        parts: chatMessage.parts as UIMessage["parts"],
-      }));
+    const existingMessages = convertToUIMessages([...chat.messages].reverse());
 
     const reply = await getAssistantReply({
       chatId,
@@ -215,7 +212,7 @@ async function getAssistantReply({
   chatHasHistory: boolean;
   chatLastSeenRulesRevision: number | null;
   emailAccount: EmailAccountWithAI;
-  existingMessages: UIMessage[];
+  existingMessages: ChatMessage[];
   logger: Logger;
   message: ParsedMessage;
   threadMessages: ParsedMessage[];
@@ -237,10 +234,13 @@ async function getAssistantReply({
 
     let seenRulesRevision: number | null = null;
     const result = await aiProcessAssistantChat({
-      messages: await convertToModelMessages([
-        ...existingMessages,
-        userMessage,
-      ]),
+      ...(await toModelConversation({
+        messages: [
+          ...existingMessages,
+          { ...userMessage, metadata: { createdAt: new Date().toISOString() } },
+        ],
+        timezone: emailAccount.timezone,
+      })),
       emailAccountId: emailAccount.id,
       user: emailAccount,
       chatId,

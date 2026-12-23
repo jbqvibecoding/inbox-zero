@@ -64,12 +64,18 @@ const messageRefSchema = z.object({
   messageId: z.string(),
   threadId: z.string(),
   externalUrl: z.string().nullish(),
+  from: z.string().nullish(),
+  subject: z.string().nullish(),
+  date: z.string().nullish(),
 });
 
 type RoutineEmailRef = {
   messageId: string;
   threadId: string;
   externalUrl: string | null;
+  from: string | null;
+  subject: string | null;
+  date: string | null;
 };
 
 export type RoutineResult = {
@@ -309,7 +315,7 @@ function collectSeenEmails(
   steps: Array<{ toolResults: Array<{ toolName: string; output: unknown }> }>,
 ) {
   const seen = new Map<string, RoutineEmailRef>();
-  const add = (message: z.infer<typeof messageRefSchema>) =>
+  const add = (message: Parameters<typeof toEmailRef>[0]) =>
     seen.set(message.messageId, toEmailRef(message));
 
   for (const message of [
@@ -339,11 +345,19 @@ function toEmailRef(message: {
   messageId: string;
   threadId: string;
   externalUrl?: string | null;
+  from?: string | null;
+  subject?: string | null;
+  date?: Date | string | null;
 }): RoutineEmailRef {
+  const date = message.date ? new Date(message.date) : null;
+
   return {
     messageId: message.messageId,
     threadId: message.threadId,
     externalUrl: message.externalUrl ?? null,
+    from: message.from ?? null,
+    subject: message.subject ?? null,
+    date: date && !Number.isNaN(date.getTime()) ? date.toISOString() : null,
   };
 }
 

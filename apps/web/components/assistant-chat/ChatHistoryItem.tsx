@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { MoreHorizontalIcon, PencilIcon, Trash2Icon } from "lucide-react";
+import { type LucideIcon, MoreHorizontalIcon } from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -10,17 +10,23 @@ import {
 } from "@/components/ui/dropdown-menu";
 import type { ChatHistoryEntry } from "@/components/assistant-chat/chat-history-types";
 import { getChatHistoryLabel } from "@/components/assistant-chat/chat-history-types";
+import { UnreadDot } from "@/components/assistant-chat/UnreadDot";
+
+export type ChatHistoryAction = {
+  label: string;
+  icon: LucideIcon;
+  isDestructive?: boolean;
+  onSelect: () => void;
+};
 
 export function ChatHistoryItem({
   chat,
+  actions,
   onSelect,
-  onRename,
-  onDelete,
 }: {
   chat: ChatHistoryEntry;
+  actions: ChatHistoryAction[];
   onSelect: () => void;
-  onRename: () => void;
-  onDelete: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -34,6 +40,7 @@ export function ChatHistoryItem({
         }}
       >
         <span className="truncate">{getChatHistoryLabel(chat)}</span>
+        {chat.hasUnread ? <UnreadDot /> : null}
       </DropdownMenuItem>
       <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
         <DropdownMenuTrigger asChild>
@@ -44,7 +51,7 @@ export function ChatHistoryItem({
               "absolute right-1 top-1/2 flex size-7 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground focus:opacity-100 focus:outline-none " +
               (menuOpen
                 ? "opacity-100"
-                : "opacity-0 group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100")
+                : "md:opacity-0 group-hover/chat-row:opacity-100 group-focus-within/chat-row:opacity-100")
             }
             onClick={(e) => {
               e.stopPropagation();
@@ -61,27 +68,24 @@ export function ChatHistoryItem({
           onCloseAutoFocus={(e) => e.preventDefault()}
           onFocusOutside={(e) => e.preventDefault()}
         >
-          <DropdownMenuItem
-            onSelect={(e) => {
-              e.preventDefault();
-              setMenuOpen(false);
-              onRename();
-            }}
-          >
-            <PencilIcon className="mr-2 size-4" />
-            Rename
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            onSelect={(e) => {
-              e.preventDefault();
-              setMenuOpen(false);
-              onDelete();
-            }}
-            className="text-destructive focus:text-destructive"
-          >
-            <Trash2Icon className="mr-2 size-4" />
-            Delete
-          </DropdownMenuItem>
+          {actions.map((action) => (
+            <DropdownMenuItem
+              key={action.label}
+              className={
+                action.isDestructive
+                  ? "text-destructive focus:text-destructive"
+                  : undefined
+              }
+              onSelect={(e) => {
+                e.preventDefault();
+                setMenuOpen(false);
+                action.onSelect();
+              }}
+            >
+              <action.icon className="mr-2 size-4" />
+              {action.label}
+            </DropdownMenuItem>
+          ))}
         </DropdownMenuContent>
       </DropdownMenu>
     </div>

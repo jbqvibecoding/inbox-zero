@@ -20,7 +20,7 @@ export default async function AssistantPage({
         <PermissionsCheck />
 
         <div className="flex h-[calc(100dvh-theme(spacing.9)-theme(spacing.14)-env(safe-area-inset-bottom))] md:h-screen flex-col">
-          <Chat open />
+          <Chat />
         </div>
       </Suspense>
     </EmailLabelsProvider>

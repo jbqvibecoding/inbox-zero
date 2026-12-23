@@ -3,7 +3,6 @@ import prisma from "@/utils/__mocks__/prisma";
 import { AutomationJobRunStatus } from "@/generated/prisma/enums";
 import { isActivePremium } from "@/utils/premium";
 import { getUserPremium } from "@/utils/user/get";
-import { getRoutineDestinations } from "@/utils/automation-jobs/deliver";
 import { enqueueAutomationJobRun } from "@/utils/automation-jobs/enqueue";
 import {
   createRoutineAction,
@@ -22,9 +21,6 @@ vi.mock("@/utils/premium", () => ({
 }));
 vi.mock("@/utils/user/get", () => ({
   getUserPremium: vi.fn(),
-}));
-vi.mock("@/utils/automation-jobs/deliver", () => ({
-  getRoutineDestinations: vi.fn(),
 }));
 vi.mock("@/utils/automation-jobs/enqueue", () => ({
   enqueueAutomationJobRun: vi.fn(),
@@ -181,16 +177,26 @@ describe("routine actions", () => {
     });
   });
 
-  it("queues a run now, but not while one is already in progress", async () => {
-    vi.mocked(getRoutineDestinations).mockResolvedValue({
-      email: true,
-      chats: [],
+  it("renames the routine's chat with it, unless the user renamed the chat", async () => {
+    prisma.automationJob.findFirst.mockResolvedValue(
+      createExistingRoutine({ chatId: "thread-1" }),
+    );
+
+    await updateRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      id: "routine-1",
+      name: "Daily briefing",
     });
+
+    expect(prisma.chat.updateMany).toHaveBeenCalledWith({
+      where: { id: "thread-1", name: "Morning briefing" },
+      data: { name: "Daily briefing" },
+    });
+  });
+
+  it("queues a run now, but not while one is already in progress", async () => {
     prisma.automationJob.findFirst.mockResolvedValue({
       id: "routine-1",
       enabled: true,
-      sendEmail: true,
-      sendToChat: false,
       runs: [{ id: "run-in-progress" }],
     } as never);
 
@@ -201,8 +207,6 @@ describe("routine actions", () => {
     prisma.automationJob.findFirst.mockResolvedValue({
       id: "routine-1",
       enabled: true,
-      sendEmail: true,
-      sendToChat: false,
       runs: [],
     } as never);
     prisma.automationJobRun.create.mockResolvedValue({ id: "run-2" } as never);
@@ -233,15 +237,16 @@ function createExistingRoutine(
     enabled: boolean;
     cronExpression: string;
     timezone: string | null;
+    chatId: string | null;
   }> = {},
 ) {
   return {
     id: "routine-1",
+    name: "Morning briefing",
     enabled: true,
     cronExpression: "0 8 * * 1-5",
     timezone: null,
-    sendEmail: true,
-    sendToChat: false,
+    chatId: null,
     emailAccount: { timezone: "America/Los_Angeles" },
     ...overrides,
   } as never;

@@ -18,7 +18,9 @@ const {
   mockSetQueryState,
   mockSendMessage,
   mockToastError,
+  mockMutateMessages,
   mockUseChatMessages,
+  mockUseChats,
   mockUseSWRConfig,
   mockConvertToUIMessages,
   mockCaptureException,
@@ -36,7 +38,9 @@ const {
   mockSetQueryState: vi.fn(),
   mockSendMessage: vi.fn(),
   mockToastError: vi.fn(),
+  mockMutateMessages: vi.fn(),
   mockUseChatMessages: vi.fn(),
+  mockUseChats: vi.fn(),
   mockUseSWRConfig: vi.fn(),
   mockConvertToUIMessages: vi.fn(),
   mockCaptureException: vi.fn(),
@@ -53,6 +57,8 @@ const {
     onError: undefined as ((error: Error) => void) | undefined,
     // Every `id` the provider has passed to useChat, in render order.
     requestedIds: [] as Array<string | undefined>,
+    // The `id` of the chat each message was sent through.
+    sentUnderIds: [] as Array<string | undefined>,
   },
   queryState: {
     initialChatId: "chat-from-account-a" as string | null,
@@ -68,11 +74,13 @@ vi.mock("@ai-sdk/react", () => ({
       messages: chatState.messages,
       status: chatState.status,
       setMessages: mockSetMessages,
-      sendMessage: (message: unknown, requestOptions?: { body?: unknown }) =>
+      sendMessage: (message: unknown, requestOptions?: { body?: unknown }) => {
+        chatState.sentUnderIds.push(options.id);
         // Like the AI SDK, report request errors via onError and resolve.
-        mockSendMessage(message, requestOptions).catch((error) => {
+        return mockSendMessage(message, requestOptions).catch((error) => {
           options.onError?.(error);
-        }),
+        });
+      },
       stop: mockChatStop,
       resumeStream: mockResumeStream,
       regenerate: vi.fn(),
@@ -114,7 +122,18 @@ vi.mock("swr", () => ({
 }));
 
 vi.mock("@/hooks/useChatMessages", () => ({
-  useChatMessages: (chatId: string | null) => mockUseChatMessages(chatId),
+  useChatMessages: (options: { chatId: string | null; limit: number }) => ({
+    isLoading: false,
+    mutate: mockMutateMessages,
+    ...mockUseChatMessages(options.chatId, options.limit),
+  }),
+}));
+
+vi.mock("@/hooks/useChats", () => ({
+  useChats: (shouldFetch: boolean) => ({
+    mutate: vi.fn(),
+    ...mockUseChats(shouldFetch),
+  }),
 }));
 
 vi.mock("@/providers/EmailAccountProvider", () => ({
@@ -156,6 +175,8 @@ describe("ChatProvider", () => {
     chatState.status = "ready";
     chatState.messages = [];
     chatState.requestedIds = [];
+    chatState.sentUnderIds = [];
+    mockUseChats.mockReturnValue({ data: undefined });
     setVisibility("visible");
     mockChatStop.mockResolvedValue(undefined);
     mockResumeStream.mockResolvedValue(undefined);
@@ -208,6 +229,98 @@ describe("ChatProvider", () => {
     const sentUnderId = mockSetQueryState.mock.calls[0]?.[0];
     expect(sentUnderId).toEqual(expect.any(String));
     expect(new Set(chatState.requestedIds)).toEqual(new Set([sentUnderId]));
+  });
+
+  it("sends to the main chat when no thread is open", async () => {
+    queryState.initialChatId = null;
+    mockUseChats.mockReturnValue({
+      data: { mainChatId: "main-chat", chats: [] },
+    });
+    const { getContext } = renderWithContext();
+
+    expect(getContext()).toMatchObject({
+      chatId: "main-chat",
+      isMainChat: true,
+    });
+
+    await act(async () => {
+      await getContext().submitTextMessage("What needs a reply?");
+    });
+
+    expect(chatState.sentUnderIds).toEqual(["main-chat"]);
+    // The main chat has no thread in the URL, so a reload opens it again.
+    expect(mockSetQueryState).not.toHaveBeenCalled();
+  });
+
+  it("starts a thread under an id of its own, leaving the main chat alone", async () => {
+    queryState.initialChatId = null;
+    mockUseChats.mockReturnValue({
+      data: { mainChatId: "main-chat", chats: [] },
+    });
+    const { getContext } = renderWithContext();
+
+    let sent: Promise<void> | undefined;
+    await act(async () => {
+      // Not awaited here: act only renders once this callback returns.
+      sent = getContext().startThread("Create these email rules: x");
+    });
+    await sent;
+
+    const { chatId, isMainChat } = getContext();
+    expect(isMainChat).toBe(false);
+    expect(chatState.sentUnderIds).toEqual([chatId]);
+    expect(mockSendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects when a new thread's first message can't be sent", async () => {
+    const { getContext } = renderWithContext();
+    const tooLong = "a".repeat(ASSISTANT_CHAT_MAX_TEXT_LENGTH + 1);
+
+    let rejection: Promise<void> | undefined;
+    await act(async () => {
+      rejection = expect(getContext().startThread(tooLong)).rejects.toThrow();
+    });
+    await rejection;
+
+    expect(mockSendMessage).not.toHaveBeenCalled();
+  });
+
+  it("is loading until it knows what to show, except in a new thread", async () => {
+    queryState.initialChatId = null;
+    mockUseChatMessages.mockReturnValue({ data: undefined, isLoading: true });
+    const { getContext, rerender } = renderWithContext();
+    expect(getContext().isLoadingChat).toBe(true);
+
+    // The user can still write if the main chat can't be looked up.
+    mockUseChats.mockReturnValue({ error: new Error("Request failed") });
+    rerender();
+    expect(getContext().isLoadingChat).toBe(false);
+
+    mockUseChats.mockReturnValue({
+      data: { mainChatId: "main-chat", chats: [] },
+    });
+    rerender();
+    expect(getContext().isLoadingChat).toBe(true);
+
+    act(() => getContext().setNewChat());
+    expect(getContext().isLoadingChat).toBe(false);
+  });
+
+  it("loads earlier messages for the open chat only", () => {
+    const { getContext } = renderWithContext();
+    expect(mockUseChatMessages).toHaveBeenLastCalledWith(
+      "chat-from-account-a",
+      100,
+    );
+
+    act(() => getContext().loadEarlierMessages());
+    expect(mockUseChatMessages).toHaveBeenLastCalledWith(
+      "chat-from-account-a",
+      200,
+    );
+
+    act(() => getContext().setChatId("other-chat"));
+    expect(mockUseChatMessages).toHaveBeenLastCalledWith("other-chat", 100);
   });
 
   it("uses attached fix context only for the next message", async () => {
@@ -294,7 +407,7 @@ describe("ChatProvider", () => {
     let savedData = { messages: savedUserOnly };
     mockUseChatMessages.mockImplementation(() => ({ data: savedData }));
     mockConvertToUIMessages.mockImplementation(
-      (data: { messages: unknown[] }) => data.messages,
+      (messages: unknown[]) => messages,
     );
 
     const { rerender } = renderWithProvider(<div />);
@@ -342,7 +455,7 @@ describe("ChatProvider", () => {
     let savedData: { messages: unknown[] } = { messages: [] };
     mockUseChatMessages.mockImplementation(() => ({ data: savedData }));
     mockConvertToUIMessages.mockImplementation(
-      (data: { messages: unknown[] }) => data.messages,
+      (messages: unknown[]) => messages,
     );
 
     let latestContext: ReturnType<typeof useChat> | undefined;
@@ -620,6 +733,7 @@ describe("ChatProvider interrupted replies", () => {
     ];
     setVisibility("visible");
     mockUseSWRConfig.mockReturnValue({ mutate: vi.fn() });
+    mockUseChats.mockReturnValue({ data: undefined });
     mockUseChatMessages.mockReturnValue({
       data: { messages: [], activeStreamId: null },
     });
@@ -755,6 +869,30 @@ function setVisibility(state: DocumentVisibilityState) {
 
 function renderWithProvider(children: React.ReactNode) {
   return render(<ChatProvider>{children}</ChatProvider>);
+}
+
+function renderWithContext() {
+  let latestContext: ReturnType<typeof useChat> | undefined;
+
+  function Consumer() {
+    latestContext = useChat();
+    return null;
+  }
+
+  const { rerender } = renderWithProvider(<Consumer />);
+
+  return {
+    getContext: () => {
+      if (!latestContext) throw new Error("The chat context is missing");
+      return latestContext;
+    },
+    rerender: () =>
+      rerender(
+        <ChatProvider>
+          <Consumer />
+        </ChatProvider>,
+      ),
+  };
 }
 
 function buildFixRuleContext(threadId: string): MessageContext {

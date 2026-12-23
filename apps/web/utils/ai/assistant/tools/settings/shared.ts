@@ -853,7 +853,7 @@ export function getWritableCapabilities(snapshot: AccountSettingsSnapshot) {
       value: snapshot.routines,
       writePaths: ["assistant.routines.create", "assistant.routines.update"],
       description:
-        "Scheduled AI briefings on the user's inbox, calendar and follow-ups. assistant.routines.create takes { name, instructions?, days, time, sendEmail?, sendToChat? }. assistant.routines.update takes { id } plus only the fields to change, and enabled to turn a routine on or off. days are mon, tue, wed, thu, fri, sat, sun; time is 24-hour HH:MM in timezone. sendToChat goes to every app in chatApps; when both delivery fields are left out, a new routine uses chat if chatApps is not empty, otherwise email. A routine needs email, or chat with at least one app in chatApps. Routines can only be deleted in the Routines tab.",
+        "Scheduled AI briefings on the user's inbox, calendar and follow-ups. assistant.routines.create takes { name, instructions?, days, time, sendEmail?, sendToChat? }. assistant.routines.update takes { id } plus only the fields to change, and enabled to turn a routine on or off. days are mon, tue, wed, thu, fri, sat, sun; time is 24-hour HH:MM in timezone. sendToChat goes to every app in chatApps; when both delivery fields are left out, a new routine uses chat if chatApps is not empty, otherwise email. Every result is also saved to the routine's own chat thread in the app, so both delivery fields can be false. sendToChat needs at least one app in chatApps. Routines can only be deleted in the Routines tab.",
     },
     {
       path: "assistant.draftKnowledgeBase",
@@ -1177,10 +1177,7 @@ function getRoutineDeliveryError(
   delivery: { sendEmail: boolean; sendToChat: boolean },
 ) {
   if (delivery.sendEmail) return null;
-  if (!delivery.sendToChat) {
-    return "A routine needs sendEmail, sendToChat, or both.";
-  }
-  if (snapshot.chatApps.length === 0) {
+  if (delivery.sendToChat && snapshot.chatApps.length === 0) {
     return "No chat app has Routines turned on. Use sendEmail, or ask the user to turn on Routines for a chat app on the Channels page.";
   }
   return null;

@@ -37,6 +37,7 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
         sendEmail: true,
         sendToChat: true,
         nextRunAt: true,
+        chatId: true,
         runs: {
           orderBy: { createdAt: "desc" },
           take: 1,

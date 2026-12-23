@@ -18,6 +18,7 @@ import prisma from "@/utils/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { convertToUIMessages } from "@/components/assistant-chat/helpers";
 import { captureException } from "@/utils/error";
+import { toModelConversation } from "@/utils/ai/assistant/chat-history";
 import {
   shouldCompact,
   compactMessages,
@@ -27,6 +28,7 @@ import {
 } from "@/utils/ai/assistant/compact";
 import { getInboxStatsForChatContext } from "@/utils/ai/assistant/get-inbox-stats-for-chat-context";
 import { formatUtcDate } from "@/utils/date";
+import { getChatName } from "@/utils/chat/chat-name";
 import { REDACTED_TEXT } from "@/utils/chat/soft-delete";
 import {
   buildUserChatMessageMetadata,
@@ -111,10 +113,11 @@ export const POST = withEmailAccount("chat", async (request) => {
   }
 
   const chat =
-    (await getChatWithCompactions(data.id)) ||
+    (await getChatWithLatestCompaction(data.id)) ||
     (await createNewChat({
       emailAccountId,
       chatId: data.id,
+      name: getChatName(getMessageText(data.message)),
       logger: request.logger,
     }));
 
@@ -139,8 +142,12 @@ export const POST = withEmailAccount("chat", async (request) => {
     );
   }
 
-  const chatHasHistory =
-    chat.messages.length > 0 || chat.compactions.length > 0;
+  const latestCompaction = chat.compactions.at(0);
+  const previousMessages = await getMessagesSinceCompaction({
+    chatId: chat.id,
+    latestCompaction,
+  });
+  const chatHasHistory = previousMessages.length > 0 || !!latestCompaction;
   const { message, context, inlineActions } = data;
   const chatRunId = crypto.randomUUID();
   const runLogger = request.logger.with({ chatId: chat.id, chatRunId });
@@ -180,31 +187,22 @@ export const POST = withEmailAccount("chat", async (request) => {
       }),
     );
 
-    const latestCompaction = chat.compactions[0];
+    const conversation = await toModelConversation({
+      messages: [
+        ...convertToUIMessages(previousMessages),
+        { ...message, metadata: { createdAt: new Date().toISOString() } },
+      ],
+      timezone: user.timezone,
+    });
 
-    const messagesForModel = latestCompaction
-      ? chat.messages.filter(
-          (m) => m.createdAt >= latestCompaction.compactedBeforeCreatedAt,
-        )
-      : chat.messages;
+    let modelMessages = conversation.messages;
 
-    const conversationUiMessages = [
-      ...convertToUIMessages({ ...chat, messages: messagesForModel }),
-      message,
-    ];
-
-    const uiMessages = [
-      ...conversationUiMessages,
-      ...(hiddenInlineActionMessage ? [hiddenInlineActionMessage] : []),
-    ];
-
-    const conversationModelMessages = await convertToModelMessages(
-      conversationUiMessages,
-    );
-
-    let modelMessages = hiddenInlineActionMessage
-      ? await convertToModelMessages(uiMessages)
-      : conversationModelMessages;
+    if (hiddenInlineActionMessage) {
+      modelMessages = [
+        ...modelMessages,
+        ...(await convertToModelMessages([hiddenInlineActionMessage])),
+      ];
+    }
 
     if (latestCompaction) {
       modelMessages = [
@@ -226,14 +224,14 @@ export const POST = withEmailAccount("chat", async (request) => {
           modelMessages = compactedMessages;
 
           // Compute boundary: keep at least RECENT_MESSAGES_TO_KEEP DB messages.
-          // messagesForModel doesn't include the new user message (saved after query),
+          // previousMessages doesn't include the new user message (saved after query),
           // so we keep RECENT_MESSAGES_TO_KEEP from the existing set.
           const keepFromIndex = Math.max(
             0,
-            messagesForModel.length - RECENT_MESSAGES_TO_KEEP,
+            previousMessages.length - RECENT_MESSAGES_TO_KEEP,
           );
           const compactedBeforeCreatedAt =
-            messagesForModel[keepFromIndex]?.createdAt ?? new Date();
+            previousMessages[keepFromIndex]?.createdAt ?? new Date();
 
           const [, memories] = await Promise.all([
             prisma.$transaction([
@@ -251,7 +249,7 @@ export const POST = withEmailAccount("chat", async (request) => {
               }),
             ]),
             extractMemories({
-              messages: conversationModelMessages,
+              messages: conversation.conversationMessagesForMemory,
               user,
             }).catch((err) => {
               request.logger.error("Failed to extract memories", {
@@ -313,7 +311,7 @@ export const POST = withEmailAccount("chat", async (request) => {
     };
     const result = await aiProcessAssistantChat({
       messages: modelMessages,
-      conversationMessagesForMemory: conversationModelMessages,
+      conversationMessagesForMemory: conversation.conversationMessagesForMemory,
       emailAccountId,
       user,
       context,
@@ -476,19 +474,18 @@ export const POST = withEmailAccount("chat", async (request) => {
 async function createNewChat({
   emailAccountId,
   chatId,
+  name,
   logger,
 }: {
   emailAccountId: string;
   chatId: string;
+  name: string | null;
   logger: Logger;
 }) {
   try {
     const newChat = await prisma.chat.create({
-      data: { emailAccountId, id: chatId },
-      include: {
-        messages: { orderBy: { createdAt: "asc" } },
-        compactions: { orderBy: { createdAt: "desc" }, take: 1 },
-      },
+      data: { emailAccountId, id: chatId, name },
+      include: { compactions: { orderBy: { createdAt: "desc" }, take: 1 } },
     });
     logger.info("New chat created", { chatId: newChat.id, emailAccountId });
     return newChat;
@@ -498,13 +495,30 @@ async function createNewChat({
   }
 }
 
-async function getChatWithCompactions(chatId: string) {
+async function getChatWithLatestCompaction(chatId: string) {
   return prisma.chat.findUnique({
     where: { id: chatId },
-    include: {
-      messages: { orderBy: { createdAt: "asc" } },
-      compactions: { orderBy: { createdAt: "desc" }, take: 1 },
+    include: { compactions: { orderBy: { createdAt: "desc" }, take: 1 } },
+  });
+}
+
+// The compaction's summary covers everything before it, so a chat that runs
+// for months doesn't load all of its messages each time.
+async function getMessagesSinceCompaction({
+  chatId,
+  latestCompaction,
+}: {
+  chatId: string;
+  latestCompaction: { compactedBeforeCreatedAt: Date } | undefined;
+}) {
+  return prisma.chatMessage.findMany({
+    where: {
+      chatId,
+      ...(latestCompaction && {
+        createdAt: { gte: latestCompaction.compactedBeforeCreatedAt },
+      }),
     },
+    orderBy: { createdAt: "asc" },
   });
 }
 
@@ -564,6 +578,12 @@ function buildHiddenInlineActionMessage(
     role: "system" as const,
     parts: [{ type: "text" as const, text }],
   } satisfies UIMessage;
+}
+
+function getMessageText(message: AssistantInput["message"]) {
+  return message.parts
+    .flatMap((part) => (part.type === "text" ? [part.text] : []))
+    .join(" ");
 }
 
 function isPersistableAssistantMessage(message: UIMessage) {

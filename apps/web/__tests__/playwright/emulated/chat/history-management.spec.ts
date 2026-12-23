@@ -1,7 +1,12 @@
 import { expect } from "@playwright/test";
 import { test } from "../playwright-test";
 import { getEmailAccountId } from "../account-test-helpers";
-import { cleanupSeededChat, getChatState, seedChat } from "./chat-test-helpers";
+import {
+  cleanupSeededChat,
+  deleteAllChats,
+  getChatState,
+  seedChat,
+} from "./chat-test-helpers";
 
 const SERVER_ACTION_TIMEOUT_MS = 120_000;
 
@@ -13,6 +18,7 @@ test("opens, renames, starts fresh from, and deletes persisted chats", async ({
   page,
 }) => {
   const emailAccountId = await getEmailAccountId(page);
+  await deleteAllChats(emailAccountId);
   await seedChat(emailAccountId);
 
   await page.goto(`/${emailAccountId}/assistant`);

@@ -337,6 +337,7 @@ test("keeps Routines rows readable on phones", async ({ page }, testInfo) => {
             timezone: "UTC",
             sendEmail: true,
             sendToChat: true,
+            chatId: "mobile-routine-chat",
             nextRunAt: "2026-12-18T15:00:00.000Z",
             schedule: { days: ["fri"], time: "15:00" },
             scheduleDescription: "Fridays at 3:00 PM UTC",
@@ -356,6 +357,7 @@ test("keeps Routines rows readable on phones", async ({ page }, testInfo) => {
   await expect(row).toBeVisible();
   await expectNoHorizontalOverflow(row);
   await expectInViewportAfterScrolling(row, [
+    row.getByRole("link", { name: `Open chat for ${routineName}` }),
     row.getByRole("switch", { name: `${routineName} on` }),
     row.getByRole("button", { name: `${routineName} options` }),
   ]);

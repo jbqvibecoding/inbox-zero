@@ -8,6 +8,9 @@ export type GetChatResponse = Awaited<ReturnType<typeof getChat>>;
 const updateChatSchema = z.object({
   name: z.string().trim().min(1).max(200).optional(),
 });
+const getChatQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(5000).optional(),
+});
 
 export const GET = withEmailAccount(
   "chats/detail",
@@ -22,7 +25,15 @@ export const GET = withEmailAccount(
       );
     }
 
-    const chat = await getChat({ chatId, emailAccountId });
+    const { searchParams } = new URL(request.url);
+    const { data: query, error } = getChatQuery.safeParse({
+      limit: searchParams.get("limit") ?? undefined,
+    });
+    if (error) {
+      return NextResponse.json({ error: error.issues }, { status: 400 });
+    }
+
+    const chat = await getChat({ chatId, emailAccountId, limit: query.limit });
 
     return NextResponse.json(chat);
   },
@@ -99,12 +110,15 @@ export const DELETE = withEmailAccount(
   },
 );
 
+// With a limit, returns the latest messages. Without one, all of them.
 async function getChat({
   chatId,
   emailAccountId,
+  limit,
 }: {
   chatId: string;
   emailAccountId: string;
+  limit?: number;
 }) {
   const chat = await prisma.chat.findFirst({
     where: {
@@ -115,13 +129,22 @@ async function getChat({
     include: {
       messages: {
         orderBy: {
-          createdAt: "asc",
+          createdAt: "desc",
         },
+        // One extra tells whether there are earlier ones.
+        ...(limit && { take: limit + 1 }),
       },
     },
   });
+  if (!chat) return null;
 
-  return chat;
+  const latestMessages = chat.messages.slice(0, limit);
+
+  return {
+    ...chat,
+    messages: latestMessages.reverse(),
+    hasEarlierMessages: latestMessages.length < chat.messages.length,
+  };
 }
 
 async function updateChat({

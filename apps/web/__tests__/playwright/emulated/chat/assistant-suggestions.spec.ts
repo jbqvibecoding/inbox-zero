@@ -9,6 +9,7 @@ import {
   prepareRoutinesFixture,
   type RoutinesFixture,
 } from "../automation/automation-tabs-test-helpers";
+import { ageMainChat, deleteAllChats, getChatTab } from "./chat-test-helpers";
 
 const RULE_ID = "playwright-suggestions-rule";
 const RULE_NAME = "Shop newsletters";
@@ -30,22 +31,21 @@ const EMULATED_REPLY = "Emulated response.";
 test.use({ timezoneId: "UTC" });
 
 let fixture: RoutinesFixture | undefined;
-let chatsCreatedAfter: Date | undefined;
 
 test.afterEach(async () => {
   if (!fixture) return;
-  await cleanupSuggestions(fixture.emailAccountId, chatsCreatedAfter);
+  await cleanupSuggestions(fixture.emailAccountId);
+  await deleteAllChats(fixture.emailAccountId);
   await cleanupRoutinesFixture(fixture);
   fixture = undefined;
-  chatsCreatedAfter = undefined;
 });
 
-test("shows what the assistant noticed on a new chat and acts on it", async ({
+test("shows what the assistant noticed in the main chat and acts on it", async ({
   page,
 }, testInfo) => {
   const emailAccountId = await getEmailAccountId(page);
   fixture = await prepareRoutinesFixture(emailAccountId);
-  chatsCreatedAfter = new Date();
+  await deleteAllChats(emailAccountId);
   await seedSuggestions(emailAccountId);
   await markAutomationOnboardingViewed(page);
 
@@ -66,14 +66,22 @@ test("shows what the assistant noticed on a new chat and acts on it", async ({
   await expect(getFeed(page).getByRole("listitem")).toHaveCount(3);
   await capturePlaywrightCheckpoint(page, testInfo, "chat-suggestions");
 
-  await briefingCard.getByRole("button", { name: "Not now" }).click();
-  await expect(briefingCard).toBeHidden();
+  // Fixing a rule gets a thread of its own, which has no suggestions.
+  await ruleCard.getByRole("button", { name: "Fix with chat" }).click();
+  const conversation = page.getByRole("log");
+  await expect(conversation.getByText(FIX_MESSAGE)).toBeVisible();
+  await expect(conversation.getByText(EMULATED_REPLY)).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(getFeed(page)).toHaveCount(0);
   await expect
     .poll(() => getDismissalKeys(emailAccountId))
-    .toEqual(["morning-briefing"]);
+    .toEqual([`rule-corrections:${RULE_ID}`]);
 
+  await getChatTab(page, "Main chat").click();
+  await expect(briefingCard).toBeVisible();
+  await expect(ruleCard).toHaveCount(0);
   await patternCard.getByRole("button", { name: "Set it up" }).click();
-  const conversation = page.getByRole("log");
   await expect(
     conversation.getByText(`Create a rule: ${PATTERN_RULE_REQUEST}`),
   ).toBeVisible();
@@ -81,31 +89,25 @@ test("shows what the assistant noticed on a new chat and acts on it", async ({
     timeout: 60_000,
   });
   await expect.poll(() => getPatternStatus()).toBe("ACCEPTED");
+  await expect(getFeed(page)).toHaveCount(0);
 
-  await page.getByRole("button", { name: "New Chat" }).click();
-  await expect(ruleCard).toBeVisible();
-  await expect(patternCard).toHaveCount(0);
-  await ruleCard.getByRole("button", { name: "Fix with chat" }).click();
-  await expect(conversation.getByText(FIX_MESSAGE)).toBeVisible();
-  await expect(conversation.getByText(EMULATED_REPLY)).toBeVisible({
-    timeout: 60_000,
-  });
+  // Back after a break: what's left shows below the conversation.
+  await ageMainChat(emailAccountId, "31 minutes");
+  await page.goto(`/${emailAccountId}/assistant`);
+  await expect(conversation.getByText(EMULATED_REPLY)).toBeVisible();
+  await expect(briefingCard).toBeVisible();
+  await expect(getFeed(page).getByRole("listitem")).toHaveCount(1);
+  await capturePlaywrightCheckpoint(
+    page,
+    testInfo,
+    "chat-suggestions-after-a-break",
+  );
+
+  await briefingCard.getByRole("button", { name: "Not now" }).click();
+  await expect(getFeed(page)).toHaveCount(0);
   await expect
     .poll(() => getDismissalKeys(emailAccountId))
     .toEqual(["morning-briefing", `rule-corrections:${RULE_ID}`]);
-
-  // A fresh load reads the feed from the server, not the browser's copy.
-  const feedLoaded = page.waitForResponse(
-    (response) =>
-      response.url().includes("/api/user/assistant/suggestions") &&
-      response.ok(),
-  );
-  await page.goto(`/${emailAccountId}/assistant`);
-  await feedLoaded;
-  await expect(page.getByTestId("chat-input")).toBeVisible();
-  for (const card of [ruleCard, patternCard, briefingCard]) {
-    await expect(card).toHaveCount(0);
-  }
 });
 
 test("opens the morning briefing template from its card", async ({
@@ -113,6 +115,7 @@ test("opens the morning briefing template from its card", async ({
 }, testInfo) => {
   const emailAccountId = await getEmailAccountId(page);
   fixture = await prepareRoutinesFixture(emailAccountId);
+  await deleteAllChats(emailAccountId);
   await markAutomationOnboardingViewed(page);
 
   await page.goto(`/${emailAccountId}/assistant`);
@@ -212,19 +215,8 @@ async function getPatternStatus() {
   });
 }
 
-async function cleanupSuggestions(
-  emailAccountId: string,
-  chatsCreatedAfter: Date | undefined,
-) {
-  await withClient(async (client) => {
-    await deleteSuggestions(client, emailAccountId);
-    if (chatsCreatedAfter) {
-      await client.query(
-        `DELETE FROM "Chat" WHERE "emailAccountId" = $1 AND "createdAt" >= $2`,
-        [emailAccountId, chatsCreatedAfter],
-      );
-    }
-  });
+async function cleanupSuggestions(emailAccountId: string) {
+  await withClient((client) => deleteSuggestions(client, emailAccountId));
 }
 
 async function deleteSuggestions(client: Client, emailAccountId: string) {

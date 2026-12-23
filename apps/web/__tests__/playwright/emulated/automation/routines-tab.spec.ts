@@ -110,12 +110,16 @@ test("creates, edits, turns off, and deletes a routine from a template", async (
   await editDialog.getByLabel("Name", { exact: true }).fill("Daily briefing");
   await getDayChip(editDialog, "Sat").click();
   await editDialog.getByLabel("Time", { exact: true }).fill("07:30");
+  // Results are always saved to the routine's chat, so email is optional.
+  await editDialog.getByRole("switch", { name: "Send by email" }).click();
   await editDialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Routine saved", { exact: true })).toBeVisible({
     timeout: SERVER_ACTION_TIMEOUT_MS,
   });
   await expect(getRoutineRow(page, "Daily briefing")).toContainText(
-    new RegExp(`Mon, Tue, Wed, Thu, Fri and Sat at 7:30 AM ${EASTERN}`),
+    new RegExp(
+      `Mon, Tue, Wed, Thu, Fri and Sat at 7:30 AM ${EASTERN} · Saved to its chat only`,
+    ),
   );
   await expect
     .poll(() => getRoutineStates(emailAccountId))
@@ -124,6 +128,8 @@ test("creates, edits, turns off, and deletes a routine from a template", async (
         name: "Daily briefing",
         cronExpression: "30 7 * * 1-6",
         timezone: null,
+        sendEmail: false,
+        sendToChat: false,
       },
     ]);
 
@@ -138,7 +144,7 @@ test("creates, edits, turns off, and deletes a routine from a template", async (
   await expect(getRoutineRow(page, "Daily briefing")).toContainText("Off");
 
   await openRoutineMenu(page, "Daily briefing");
-  await expect(page.getByRole("menuitem", { name: "Send now" })).toBeDisabled();
+  await expect(page.getByRole("menuitem", { name: "Run now" })).toBeDisabled();
   page.once("dialog", (dialog) => dialog.accept());
   await page.getByRole("menuitem", { name: "Delete" }).click();
   await expect(page.getByText("Routine deleted", { exact: true })).toBeVisible({
@@ -161,7 +167,7 @@ test("moves a check-in set up in UTC to the account timezone when its time chang
   const row = getRoutineRow(page, LEGACY_CHECK_IN_NAME);
   await expectVisibleAfterTransientFetch(page, row);
   await expect(row).toContainText(
-    "Weekdays at 9:00 AM and 2:00 PM UTC · Chat (no app has Routines on)",
+    "Weekdays at 9:00 AM and 2:00 PM UTC · Saved to its chat only (no chat app has Routines on)",
   );
   await expect(row).toContainText(
     `Set up in UTC. Edit the time to use ${BROWSER_TIMEZONE}.`,
@@ -193,7 +199,9 @@ test("moves a check-in set up in UTC to the account timezone when its time chang
     timeout: SERVER_ACTION_TIMEOUT_MS,
   });
   await expect(row).toContainText(
-    new RegExp(`Weekdays at 8:00 AM ${EASTERN} · Email · Chat`),
+    new RegExp(
+      `Weekdays at 8:00 AM ${EASTERN} · Email \\(no chat app has Routines on\\)`,
+    ),
   );
   await expect(row).not.toContainText("Set up in UTC");
   await expect

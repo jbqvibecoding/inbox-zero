@@ -152,7 +152,7 @@ export function RoutineDialog({
           <DialogTitle>{routine ? "Edit routine" : "New routine"}</DialogTitle>
           <DialogDescription>
             On schedule, AI reviews your inbox, calendar, and follow-ups and
-            sends you only what needs your attention.
+            tells you only what needs your attention.
           </DialogDescription>
         </DialogHeader>
 
@@ -258,7 +258,11 @@ export function RoutineDialog({
           )}
 
           <div className="space-y-2">
-            <Label>Send to</Label>
+            <Label>Also send to</Label>
+            <ExplainText>
+              Every result is saved to the routine's own chat, where you can ask
+              about it.
+            </ExplainText>
             <div className="rounded-md border">
               <Controller
                 name="sendEmail"
@@ -308,9 +312,6 @@ export function RoutineDialog({
                 />
               )}
             </div>
-            {errors.sendToChat?.message && (
-              <ErrorMessage message={errors.sendToChat.message} />
-            )}
           </div>
 
           <DialogFooter>

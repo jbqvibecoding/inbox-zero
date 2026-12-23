@@ -16,6 +16,9 @@ const REDACTED_PARTS = [{ type: "text", text: REDACTED_TEXT }];
  *  - `ChatCompaction.summary` for every compaction in the chat
  *  - `ChatMemory.content` for memories linked to this chat
  *
+ * The chat also stops being the main chat or a routine's thread, so the next
+ * visit or run starts a new one.
+ *
  * Returns `true` if the chat existed and is now soft-deleted (or was already
  * soft-deleted), `false` if no chat with the given id was owned by this
  * account.
@@ -41,7 +44,17 @@ export async function softDeleteChat({
   await prisma.$transaction([
     prisma.chat.update({
       where: { id: chat.id },
-      data: { deletedAt: new Date(), name: null },
+      data: {
+        deletedAt: new Date(),
+        name: null,
+        mainForEmailAccountId: null,
+        pinnedAt: null,
+        hasUnread: false,
+      },
+    }),
+    prisma.automationJob.updateMany({
+      where: { chatId: chat.id },
+      data: { chatId: null },
     }),
     prisma.chatMessage.updateMany({
       where: { chatId: chat.id },

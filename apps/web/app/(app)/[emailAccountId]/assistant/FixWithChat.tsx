@@ -54,7 +54,7 @@ export function FixWithChat({
   const [showExplanation, setShowExplanation] = useState(false);
 
   const { setOpen } = useSidebar();
-  const { setContext } = useChat();
+  const { setContext, setNewChat } = useChat();
 
   const selectedRuleName = useMemo(() => {
     if (!data) return null;
@@ -124,8 +124,8 @@ export function FixWithChat({
                 name: selectedRuleName || "Unknown",
               },
     };
+    setNewChat();
     setContext(context);
-
     setInput(input);
     setOpen((arr) => [...arr, "chat-sidebar"]);
     setIsModalOpen(false);

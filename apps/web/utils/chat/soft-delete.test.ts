@@ -57,9 +57,16 @@ describe("softDeleteChat", () => {
         data: expect.objectContaining({
           name: null,
           deletedAt: expect.any(Date),
+          // So Chat and the routine each start a new one.
+          mainForEmailAccountId: null,
+          pinnedAt: null,
         }),
       }),
     );
+    expect(prisma.automationJob.updateMany).toHaveBeenCalledWith({
+      where: { chatId: "chat-1" },
+      data: { chatId: null },
+    });
 
     expect(prisma.chatMessage.updateMany).toHaveBeenCalledWith({
       where: { chatId: "chat-1" },

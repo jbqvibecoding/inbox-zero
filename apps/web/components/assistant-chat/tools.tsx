@@ -2486,7 +2486,7 @@ type ToolEmailRow = {
   subject: string;
   snippet?: string;
   date: string;
-  isUnread: boolean;
+  isUnread?: boolean;
   externalUrl?: string;
 };
 

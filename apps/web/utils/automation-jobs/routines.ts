@@ -42,7 +42,6 @@ export async function createRoutine({
   userId: string;
   routine: RoutineFields;
 }) {
-  assertHasDelivery(routine);
   await assertCanUseRoutines(userId);
 
   const [routineCount, emailAccount] = await Promise.all([
@@ -95,11 +94,11 @@ export async function updateRoutine({
     where: { id: routineId, emailAccountId },
     select: {
       id: true,
+      name: true,
       enabled: true,
       cronExpression: true,
       timezone: true,
-      sendEmail: true,
-      sendToChat: true,
+      chatId: true,
       emailAccount: { select: { timezone: true } },
     },
   });
@@ -107,12 +106,6 @@ export async function updateRoutine({
 
   const enabled = changes.enabled ?? existing.enabled;
   if (enabled) await assertCanUseRoutines(userId);
-
-  const delivery = {
-    sendEmail: changes.sendEmail ?? existing.sendEmail,
-    sendToChat: changes.sendToChat ?? existing.sendToChat,
-  };
-  assertHasDelivery(delivery);
 
   const cronExpression = getUpdatedCron(existing.cronExpression, changes);
   const scheduleChanged = cronExpression !== existing.cronExpression;
@@ -138,10 +131,20 @@ export async function updateRoutine({
       }),
       cronExpression,
       timezone,
-      ...delivery,
+      sendEmail: changes.sendEmail,
+      sendToChat: changes.sendToChat,
       ...(nextRunAt && { nextRunAt }),
     },
   });
+
+  // The routine's chat follows its name, unless the user named it themselves.
+  const name = changes.name?.trim();
+  if (existing.chatId && name && name !== existing.name) {
+    await prisma.chat.updateMany({
+      where: { id: existing.chatId, name: existing.name },
+      data: { name },
+    });
+  }
 }
 
 function getUpdatedCron(
@@ -158,15 +161,6 @@ function getUpdatedCron(
   }
 
   return buildRoutineCron({ days, time });
-}
-
-function assertHasDelivery(delivery: {
-  sendEmail: boolean;
-  sendToChat: boolean;
-}) {
-  if (!delivery.sendEmail && !delivery.sendToChat) {
-    throw new SafeError("Choose email, chat apps, or both");
-  }
 }
 
 function normalizePrompt(prompt: string | null | undefined) {

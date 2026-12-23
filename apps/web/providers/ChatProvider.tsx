@@ -18,6 +18,7 @@ import { toastError } from "@/components/Toast";
 import { convertToUIMessages } from "@/components/assistant-chat/helpers";
 import type { ChatMessage } from "@/components/assistant-chat/types";
 import { useChatMessages } from "@/hooks/useChatMessages";
+import { useChats } from "@/hooks/useChats";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { EMAIL_ACCOUNT_HEADER } from "@/utils/config";
 import type { MessageContext } from "@/utils/ai/assistant/chat-context-validation";
@@ -34,6 +35,8 @@ import {
 import { createClientLogger } from "@/utils/logger-client";
 
 const logger = createClientLogger("assistant-chat");
+
+const MESSAGES_PAGE_SIZE = 100;
 
 export type Attachment = {
   id: string;
@@ -56,14 +59,31 @@ type PendingChatRequest = {
   textLength: number;
 };
 
+type QueuedMessage = {
+  chatId: string;
+  text: string;
+  resolve: () => void;
+  reject: (error: unknown) => void;
+};
+
 type ChatContextType = {
   chat: Chat;
   input: string;
   chatId: string | null;
+  isMainChat: boolean;
+  isLoadingChat: boolean;
+  hasEarlierMessages: boolean;
+  isLoadingEarlierMessages: boolean;
+  loadEarlierMessages: () => void;
+  /** Call when a chat is shown. Until then, no chats are loaded. */
+  loadChats: () => void;
   persistedMessageIds: Set<string>;
   setInput: (input: string) => void;
+  /** Null opens the main chat. */
   setChatId: (chatId: string | null) => void;
   setNewChat: () => void;
+  /** Opens a new thread and sends its first message. */
+  startThread: (text: string) => Promise<void>;
   submitTextMessage: (text: string) => Promise<void>;
   handleSubmit: () => void;
   stop: () => Promise<void>;
@@ -81,7 +101,16 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const { mutate } = useSWRConfig();
 
   const [input, setInput] = useState<string>("");
-  const [chatId, setChatId] = useQueryState("chatId", parseAsString);
+  const [threadId, setThreadId] = useQueryState("chatId", parseAsString);
+  // This provider wraps every page, and most of them never show a chat.
+  const [shouldLoadChats, setShouldLoadChats] = useState(false);
+  const {
+    data: chats,
+    error: chatsError,
+    mutate: mutateChats,
+  } = useChats(shouldLoadChats);
+  const mainChatId = chats?.mainChatId ?? null;
+  const chatId = threadId ?? mainChatId;
   const [context, setContext] = useState<MessageContext | null>(null);
   const [ambientContext, setAmbientContext] = useState<MessageContext | null>(
     null,
@@ -102,21 +131,59 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   const resumedStreamIdRef = useRef<string | null>(null);
   const messagesAtHideRef = useRef<unknown>(null);
 
-  // useChat replaces (and stops) its Chat whenever `id` changes, so a new chat
-  // needs its id before the first send adopts it into the URL. Rotate once
-  // adopted so clearing chatId later starts a fresh chat.
+  // useChat replaces (and stops) its Chat whenever `id` changes, so a message
+  // sent before the main chat is known needs an id to adopt into the URL.
+  // Rotate once adopted so the next one starts a chat of its own.
   const [draftChatId, setDraftChatId] = useState(generateUUID);
   if (chatId === draftChatId) setDraftChatId(generateUUID());
 
-  const { data } = useChatMessages(chatId);
+  const [expandedChat, setExpandedChat] = useState<{
+    chatId: string;
+    limit: number;
+  } | null>(null);
+  const messageLimit =
+    expandedChat && expandedChat.chatId === chatId
+      ? expandedChat.limit
+      : MESSAGES_PAGE_SIZE;
+  const {
+    data,
+    isLoading: isLoadingMessages,
+    mutate: mutateMessages,
+  } = useChatMessages({ chatId, limit: messageLimit });
   const persistedMessageIds = useMemo(
     () => new Set(data?.messages.map((message) => message.id) ?? []),
     [data?.messages],
   );
 
+  const loadChats = useCallback(() => setShouldLoadChats(true), []);
+
+  const loadEarlierMessages = useCallback(() => {
+    if (!chatId) return;
+    setExpandedChat({ chatId, limit: messageLimit + MESSAGES_PAGE_SIZE });
+  }, [chatId, messageLimit]);
+
+  const [newThreadId, setNewThreadId] = useState<string | null>(null);
+  const openNewThread = useCallback(() => {
+    const id = generateUUID();
+    setNewThreadId(id);
+    setThreadId(id);
+    return id;
+  }, [setThreadId]);
+
   const setNewChat = useCallback(() => {
-    setChatId(generateUUID());
-  }, [setChatId]);
+    openNewThread();
+  }, [openNewThread]);
+
+  const [queuedMessage, setQueuedMessage] = useState<QueuedMessage | null>(
+    null,
+  );
+  const startThread = useCallback(
+    (text: string) =>
+      new Promise<void>((resolve, reject) => {
+        setQueuedMessage({ chatId: openNewThread(), text, resolve, reject });
+      }),
+    [openNewThread],
+  );
 
   const queueInlineAction = useCallback(
     (type: InlineEmailActionType, threadIds: string[]) => {
@@ -157,7 +224,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       // saved the reply; refetching now would drop the partial one shown.
       await Promise.all([
         mutate("/api/user/rules"),
-        chatId && !isAbort ? mutate(`/api/chats/${chatId}`) : Promise.resolve(),
+        mutateChats(),
+        isAbort ? null : mutateMessages(),
       ]);
     },
     onError: (error) => {
@@ -228,7 +296,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     // on window focus) is behind the local messages. onFinish refetches once
     // the run ends, which brings in the saved reply.
     if (isRunActive) return;
-    chat.setMessages(data ? convertToUIMessages(data) : []);
+    chat.setMessages(data ? convertToUIMessages(data.messages) : []);
   }, [chat.id, chat.setMessages, data, isRunActive]);
 
   const resumeActiveRun = useCallback(async () => {
@@ -243,8 +311,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     } finally {
       resumingRef.current = false;
     }
-    await mutate(`/api/chats/${chatId}`);
-  }, [chat.resumeStream, chat.stop, chatId, mutate]);
+    await mutateMessages();
+  }, [chat.resumeStream, chat.stop, chatId, mutateMessages]);
 
   // Reattach to a reply still running for this chat, e.g. after a reload or
   // when opening the chat mid-run, once its saved messages are shown.
@@ -311,14 +379,22 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     pendingInlineActionsRef.current = null;
     pendingRequestRef.current = null;
     pendingRequestContextRef.current = null;
-    setChatId(null);
+    setThreadId(null);
     chat.setMessages([]);
     setInput("");
     setContext(null);
     setAmbientContext(null);
     setAttachments([]);
     setInlineActions([]);
-  }, [chat.setMessages, emailAccountId, setChatId]);
+  }, [chat.setMessages, emailAccountId, setThreadId]);
+
+  // Loaded messages only reach the chat after a render, so a chat that is about
+  // to show them still counts as loading.
+  const isLoadingChat = chatId
+    ? chat.messages.length === 0 &&
+      chatId !== newThreadId &&
+      (isLoadingMessages || !!data?.messages.length)
+    : !chatsError;
 
   const setDisplayedContext = useCallback((next: MessageContext | null) => {
     setContext(next);
@@ -347,7 +423,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         throw new ChatInputValidationError();
       }
 
-      if (!chatId) setChatId(chat.id);
+      if (!chatId) setThreadId(chat.id);
       stoppedRef.current = false;
       interruptedRef.current = false;
 
@@ -392,9 +468,20 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       context,
       ambientContext,
       emailAccountId,
-      setChatId,
+      setThreadId,
     ],
   );
+
+  // useChat switches to a new thread on the next render, so the thread's first
+  // message waits for it.
+  useEffect(() => {
+    if (!queuedMessage || chat.id !== queuedMessage.chatId) return;
+
+    const { text, resolve, reject } = queuedMessage;
+    const send = async () => sendMessageParts([{ type: "text", text }]);
+    setQueuedMessage(null);
+    send().then(resolve, reject);
+  }, [chat.id, queuedMessage, sendMessageParts]);
 
   const submitTextMessage = useCallback(
     async (text: string) => {
@@ -443,13 +530,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
         errorName: error instanceof Error ? error.name : "UnknownError",
       });
     }
-    await mutate(`/api/chats/${chatId}`);
+    await mutateMessages();
   }, [
     chat.messages,
     chat.stop,
     chatId,
     emailAccountId,
-    mutate,
+    mutateMessages,
     persistedMessageIds,
   ]);
 
@@ -504,11 +591,18 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       value={{
         chat,
         chatId,
+        isMainChat: chatId !== null && chatId === mainChatId,
+        isLoadingChat,
+        hasEarlierMessages: data?.hasEarlierMessages ?? false,
+        isLoadingEarlierMessages: isLoadingMessages && !!data,
+        loadEarlierMessages,
+        loadChats,
         input,
         persistedMessageIds,
         setInput,
-        setChatId,
+        setChatId: setThreadId,
         setNewChat,
+        startThread,
         submitTextMessage,
         handleSubmit,
         stop,

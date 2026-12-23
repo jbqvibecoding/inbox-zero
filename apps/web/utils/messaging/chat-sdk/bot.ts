@@ -4,7 +4,7 @@ import { createMemoryState } from "@chat-adapter/state-memory";
 import type { TelegramRawMessage } from "@chat-adapter/telegram";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
-import { convertToModelMessages, type UIMessage } from "ai";
+import type { UIMessage } from "ai";
 import {
   Actions,
   Button,
@@ -22,6 +22,7 @@ import {
   type Thread,
 } from "chat";
 import { load } from "cheerio";
+import { convertToUIMessages } from "@/components/assistant-chat/helpers";
 import { env } from "@/env";
 import type { Prisma } from "@/generated/prisma/client";
 import {
@@ -34,6 +35,7 @@ import { getActionDisplay } from "@/utils/action-display";
 import { confirmAssistantEmailActionForAccount } from "@/utils/actions/assistant-chat-confirmation";
 import type { AssistantPendingEmailActionType } from "@/utils/actions/assistant-chat.validation";
 import { aiProcessAssistantChat } from "@/utils/ai/assistant/chat";
+import { toModelConversation } from "@/utils/ai/assistant/chat-history";
 import {
   collectAssistantUiMessage,
   getUiMessageText,
@@ -44,6 +46,7 @@ import {
   mergeSeenRulesRevision,
   saveLastSeenRulesRevision,
 } from "@/utils/ai/assistant/chat-seen-rules-revision";
+import { getChatName } from "@/utils/chat/chat-name";
 import { createScopedLogger, type Logger } from "@/utils/logger";
 import { consumeMessagingLinkCode } from "@/utils/messaging/chat-sdk/link-code-consume";
 import type { MessagingPlatform } from "@/utils/messaging/platforms";
@@ -654,6 +657,7 @@ async function processMessagingAssistantMessage({
       create: {
         id: context.chatId,
         emailAccountId: context.emailAccountId,
+        name: getChatName(context.messageText),
       },
       update: {},
       select: {
@@ -671,13 +675,7 @@ async function processMessagingAssistantMessage({
       },
     });
 
-    const existingMessages: UIMessage[] = [...chat.messages]
-      .reverse()
-      .map((chatMessage) => ({
-        id: chatMessage.id,
-        role: chatMessage.role as UIMessage["role"],
-        parts: chatMessage.parts as UIMessage["parts"],
-      }));
+    const existingMessages = convertToUIMessages([...chat.messages].reverse());
 
     const { userMessageId, newUserMessage, modelUserMessage } =
       buildMessagingUserMessages({
@@ -736,10 +734,16 @@ async function processMessagingAssistantMessage({
       const inboxStats = await inboxStatsPromise;
       let seenRulesRevision: number | null = null;
       const result = await aiProcessAssistantChat({
-        messages: await convertToModelMessages([
-          ...existingMessages,
-          modelUserMessage,
-        ]),
+        ...(await toModelConversation({
+          messages: [
+            ...existingMessages,
+            {
+              ...modelUserMessage,
+              metadata: { createdAt: new Date().toISOString() },
+            },
+          ],
+          timezone: emailAccountUser.timezone,
+        })),
         emailAccountId: context.emailAccountId,
         user: emailAccountUser,
         chatId: chat.id,

@@ -43,7 +43,7 @@ export function SidebarRight({
       )}
     >
       <div className="flex h-full w-full flex-col overflow-hidden">
-        {isOpen ? <Chat open onClose={close} /> : null}
+        {isOpen ? <Chat onClose={close} /> : null}
       </div>
       {isOpen ? (
         <PanelResizeHandle

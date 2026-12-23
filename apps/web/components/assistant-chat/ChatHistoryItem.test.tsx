@@ -2,6 +2,7 @@
 
 import React from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { PencilIcon, Trash2Icon } from "lucide-react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatHistoryItem } from "@/components/assistant-chat/ChatHistoryItem";
 import type { ChatHistoryEntry } from "@/components/assistant-chat/chat-history-types";
@@ -38,6 +39,9 @@ describe("ChatHistoryItem", () => {
       activeStreamId: null,
       activeStreamStartedAt: null,
       emailAccountId: "email-account-1",
+      mainForEmailAccountId: null,
+      pinnedAt: null,
+      hasUnread: false,
     } satisfies ChatHistoryEntry;
 
     render(
@@ -46,8 +50,10 @@ describe("ChatHistoryItem", () => {
           <ChatHistoryItem
             chat={chat}
             onSelect={vi.fn()}
-            onRename={vi.fn()}
-            onDelete={vi.fn()}
+            actions={[
+              { label: "Rename", icon: PencilIcon, onSelect: vi.fn() },
+              { label: "Delete", icon: Trash2Icon, onSelect: vi.fn() },
+            ]}
           />
         </DropdownMenuContent>
       </DropdownMenu>,

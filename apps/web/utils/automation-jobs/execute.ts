@@ -8,6 +8,7 @@ import {
 } from "@/utils/automation-jobs/deliver";
 import { AutomationJobConfigurationError } from "@/utils/automation-jobs/slack";
 import { isStaleAutomationJobRun } from "@/utils/automation-jobs/stale";
+import { saveRoutineResultToThread } from "@/utils/automation-jobs/thread";
 import { createEmailProvider } from "@/utils/email/provider";
 import { SafeError } from "@/utils/error";
 import type { Logger } from "@/utils/logger";
@@ -145,18 +146,6 @@ export async function executeAutomationJobRun({
       });
     }
 
-    const destinations = await getRoutineDestinations({
-      routine: automationJob,
-      emailAccountId: emailAccount.id,
-    });
-    if (!destinations.email && destinations.chats.length === 0) {
-      throw new AutomationJobConfigurationError(
-        automationJob.sendToChat
-          ? "No connected chat app has Routines turned on"
-          : "No delivery selected",
-      );
-    }
-
     const provider = emailAccount.account.provider;
     if (!provider) {
       throw new AutomationJobConfigurationError(
@@ -191,8 +180,18 @@ export async function executeAutomationJobRun({
       now,
       logger: runLogger,
     });
+    // Saved before sending, so the user can still read it if sending fails.
+    await saveRoutineResultToThread({
+      routine: automationJob,
+      runId: run.id,
+      result,
+      now,
+    });
     const outboundMessage = await deliverRoutine({
-      destinations,
+      destinations: await getRoutineDestinations({
+        routine: automationJob,
+        emailAccountId: emailAccount.id,
+      }),
       runId: run.id,
       routineName: automationJob.name,
       result,

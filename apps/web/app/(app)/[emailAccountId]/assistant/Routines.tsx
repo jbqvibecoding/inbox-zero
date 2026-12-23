@@ -1,14 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useAction } from "next-safe-action/hooks";
 import { useQueryState } from "nuqs";
 import { formatDistanceToNow } from "date-fns";
 import {
   MoreHorizontalIcon,
   PenIcon,
+  PlayIcon,
   PlusIcon,
-  SendIcon,
   Trash2Icon,
 } from "lucide-react";
 import type { GetRoutinesResponse } from "@/app/api/user/routines/route";
@@ -61,6 +62,7 @@ import { formatInUserTimezone } from "@/utils/date";
 import { getActionErrorMessage } from "@/utils/error";
 import { getMessagingProviderName } from "@/utils/messaging/platforms";
 import { getMessagingFeatureRouteSummary } from "@/utils/messaging/routes";
+import { prefixPath } from "@/utils/path";
 import { isActivePremium } from "@/utils/premium";
 
 type Routine = GetRoutinesResponse["routines"][number];
@@ -154,7 +156,7 @@ export function Routines() {
       {canUseChatApps && (
         <DeliveryChannelsSetting
           title="Get routines in Slack, Teams, or Telegram"
-          description="Routines sent to chat go to every app where Routines is on."
+          description="Routines sent to chat apps go to every app where Routines is on."
           purpose={MessagingRoutePurpose.SCHEDULED_CHECK_INS}
           featureLabel="routines"
           connectSlackCta="Want your routines in Slack?"
@@ -194,7 +196,7 @@ function RoutineTemplates({
           <h3 className="font-semibold">Start with a routine</h3>
           <MutedText>
             On a schedule you choose, AI reviews your inbox, calendar, and
-            follow-ups, then sends only what needs you, by email or in chat.
+            follow-ups, then tells you only what needs you.
           </MutedText>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
@@ -290,12 +292,12 @@ function RoutineRow({
       },
     },
   );
-  const { execute: sendNow, isExecuting: isSending } = useAction(
+  const { execute: runNow, isExecuting: isStarting } = useAction(
     runRoutineNowAction.bind(null, emailAccountId),
     {
       onSuccess: () => {
         toastSuccess({
-          description: `Sending ${routine.name}. It usually arrives within a minute or two.`,
+          description: `Running ${routine.name}. The result will be in its chat within a minute or two.`,
         });
         onChanged();
       },
@@ -334,6 +336,19 @@ function RoutineRow({
         </ItemDescription>
       </ItemContent>
       <ItemActions>
+        {routine.chatId && (
+          <Button size="sm" variant="outline" asChild>
+            <Link
+              href={prefixPath(
+                emailAccountId,
+                `/assistant?chatId=${routine.chatId}`,
+              )}
+              aria-label={`Open chat for ${routine.name}`}
+            >
+              Open chat
+            </Link>
+          </Button>
+        )}
         <Toggle
           name={`routine-${routine.id}`}
           ariaLabel={`${routine.name} on`}
@@ -363,12 +378,12 @@ function RoutineRow({
             </DropdownMenuItem>
             <DropdownMenuItem
               disabled={
-                !routine.enabled || !canUseRoutines || isRunning || isSending
+                !routine.enabled || !canUseRoutines || isRunning || isStarting
               }
-              onClick={() => sendNow({ id: routine.id })}
+              onClick={() => runNow({ id: routine.id })}
             >
-              <SendIcon className="mr-2 size-4" />
-              Send now
+              <PlayIcon className="mr-2 size-4" />
+              Run now
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -391,19 +406,16 @@ function RoutineRow({
 function getDeliveryText(routine: Routine, chatAppNames: string[]) {
   const destinations: string[] = [];
   if (routine.sendEmail) destinations.push("Email");
-  if (routine.sendToChat) {
-    destinations.push(
-      chatAppNames.length > 0
-        ? chatAppNames.join(", ")
-        : "Chat (no app has Routines on)",
-    );
-  }
+  if (routine.sendToChat) destinations.push(...chatAppNames);
 
-  return destinations.join(" · ");
+  const text = destinations.join(", ") || "Saved to its chat only";
+  return routine.sendToChat && chatAppNames.length === 0
+    ? `${text} (no chat app has Routines on)`
+    : text;
 }
 
 function getStatusText(routine: Routine, isRunning: boolean) {
-  if (isRunning) return "Sending now…";
+  if (isRunning) return "Running now…";
 
   const lastRun = routine.lastRun;
   const lastRunText = lastRun ? getLastRunText(lastRun) : null;
@@ -424,7 +436,7 @@ function getLastRunText(lastRun: NonNullable<Routine["lastRun"]>) {
 
   switch (lastRun.status) {
     case AutomationJobRunStatus.SENT:
-      return `Last sent ${when}`;
+      return `Last ran ${when}`;
     case AutomationJobRunStatus.SKIPPED:
       return `Skipped ${when}${lastRun.skipReason ? `: ${lastRun.skipReason}` : ""}`;
     case AutomationJobRunStatus.FAILED:

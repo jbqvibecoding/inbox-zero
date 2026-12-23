@@ -12,6 +12,7 @@ import {
   getRoutineDestinations,
 } from "@/utils/automation-jobs/deliver";
 import { executeAutomationJobRun } from "@/utils/automation-jobs/execute";
+import { saveRoutineResultToThread } from "@/utils/automation-jobs/thread";
 import { SafeError } from "@/utils/error";
 
 vi.mock("@/utils/prisma");
@@ -33,6 +34,9 @@ vi.mock("@/utils/ai/automation-jobs/run-routine", () => ({
 vi.mock("@/utils/automation-jobs/deliver", () => ({
   getRoutineDestinations: vi.fn(),
   deliverRoutine: vi.fn(),
+}));
+vi.mock("@/utils/automation-jobs/thread", () => ({
+  saveRoutineResultToThread: vi.fn(),
 }));
 
 const logger = createTestLogger();
@@ -91,7 +95,7 @@ describe("executeAutomationJobRun", () => {
     });
   });
 
-  it("skips the run when no chat app has Routines turned on", async () => {
+  it("still runs when there is nowhere to send it, since the result goes to its chat", async () => {
     vi.mocked(getRoutineDestinations).mockResolvedValue({
       email: false,
       chats: [],
@@ -100,11 +104,21 @@ describe("executeAutomationJobRun", () => {
     const response = await runJob();
 
     expect(response.status).toBe(200);
-    expect(aiRunRoutine).not.toHaveBeenCalled();
-    expectRunUpdate({
-      status: AutomationJobRunStatus.SKIPPED,
-      error: "No connected chat app has Routines turned on",
-    });
+    expect(saveRoutineResultToThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        routine: expect.objectContaining({
+          id: "automation-job-1",
+          emailAccountId: "email-account-1",
+        }),
+        runId: "run-1",
+        result: routineResult,
+      }),
+    );
+    expect(prisma.automationJobRun.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: AutomationJobRunStatus.SENT }),
+      }),
+    );
   });
 
   it("skips the run when the owner is no longer premium", async () => {
@@ -134,7 +148,7 @@ describe("executeAutomationJobRun", () => {
     });
   });
 
-  it("marks the run failed when nothing could be delivered", async () => {
+  it("marks the run failed when nothing could be delivered, but keeps the result", async () => {
     vi.mocked(deliverRoutine).mockRejectedValue(
       new Error("Routine could not be delivered to any destination"),
     );
@@ -142,6 +156,7 @@ describe("executeAutomationJobRun", () => {
     const response = await runJob();
 
     expect(response.status).toBe(500);
+    expect(saveRoutineResultToThread).toHaveBeenCalledTimes(1);
     expectRunUpdate({
       status: AutomationJobRunStatus.FAILED,
       error: "Routine could not be delivered to any destination",

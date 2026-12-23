@@ -3,8 +3,6 @@
 import type { ChangeEvent } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  HistoryIcon,
-  Loader2,
   MailIcon,
   PaperclipIcon,
   PlusIcon,
@@ -14,14 +12,8 @@ import {
 import { Messages } from "./messages";
 import { PreviewAttachment } from "./preview-attachment";
 import { Button } from "@/components/ui/button";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 import { useChats } from "@/hooks/useChats";
-import { LoadingContent } from "@/components/LoadingContent";
+import { Loading } from "@/components/Loading";
 import { Tooltip } from "@/components/Tooltip";
 import { useChat } from "@/providers/ChatProvider";
 import type { Attachment } from "@/providers/ChatProvider";
@@ -35,13 +27,12 @@ import type { UseChatHelpers } from "@ai-sdk/react";
 import type { ChatMessage } from "@/components/assistant-chat/types";
 import { useProductAnalytics } from "@/hooks/useProductAnalytics";
 import { AssistantSuggestions } from "@/components/assistant-chat/assistant-suggestions";
-import { ChatHistoryItem } from "@/components/assistant-chat/ChatHistoryItem";
-import {
-  type ChatHistoryEntry,
-  getChatHistoryLabel,
-} from "@/components/assistant-chat/chat-history-types";
-import { RenameChatDialog } from "@/components/assistant-chat/RenameChatDialog";
-import { DeleteChatDialog } from "@/components/assistant-chat/DeleteChatDialog";
+import { ChatHistoryDropdown } from "@/components/assistant-chat/ChatHistoryDropdown";
+import { ChatTabs } from "@/components/assistant-chat/ChatTabs";
+import { useAccount } from "@/providers/EmailAccountProvider";
+import { cn } from "@/utils";
+import { markChatReadAction } from "@/utils/actions/chat";
+import { ONE_MINUTE_MS } from "@/utils/date";
 import { randomUuid } from "@/utils/uuid";
 import { extractNameFromEmail } from "@/utils/email";
 import type { MessageContext } from "@/utils/ai/assistant/chat-context-validation";
@@ -56,27 +47,25 @@ const ACCEPTED_IMAGE_TYPES = [
   "image/webp",
   "image/gif",
 ];
+// Suggestions wait for a break in the main chat rather than interrupt it.
+const SUGGESTIONS_IDLE_MS = 30 * ONE_MINUTE_MS;
 
-export function Chat({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose?: () => void;
-}) {
+export function Chat({ onClose }: { onClose?: () => void }) {
   const analytics = useProductAnalytics("assistant_chat");
   const {
     chat,
-    chatId,
+    isMainChat,
+    isLoadingChat,
+    loadChats,
     input,
     persistedMessageIds,
     setInput,
     handleSubmit,
-    setNewChat,
     context,
     setContext,
     attachments,
     setAttachments,
+    startThread,
     submitTextMessage,
     stop,
   } = useChat();
@@ -85,10 +74,9 @@ export function Chat({
   const [uploadQueue, setUploadQueue] = useState<string[]>([]);
 
   useEffect(() => {
-    if (open && !chatId && status === "ready" && messages.length === 0) {
-      setNewChat();
-    }
-  }, [open, chatId, messages.length, setNewChat, status]);
+    loadChats();
+  }, [loadChats]);
+  useMarkChatRead();
 
   // Must run before the save effect below, which would overwrite the draft.
   // biome-ignore lint/correctness/useExhaustiveDependencies: Only run on mount
@@ -192,6 +180,16 @@ export function Chat({
     submitTextMessage(text).catch(() => undefined);
     saveDraftInput("");
   };
+
+  const suggestionsFeed =
+    isMainChat && !context ? (
+      <AssistantSuggestions
+        onSendMessage={sendSuggestedMessage}
+        onStartThread={(text) => {
+          startThread(text).catch(() => undefined);
+        }}
+      />
+    ) : null;
 
   const inputArea = (
     <PromptInput
@@ -327,8 +325,11 @@ export function Chat({
       }
     >
       <ChatTopBar hasMessages={hasMessages} onClose={onClose} />
+      {isLoadingChat ? <Loading /> : null}
       {hasMessages ? (
         <ChatMessagesView
+          // Each chat opens at its latest message.
+          key={chat.id}
           status={status}
           messages={messages}
           persistedMessageIds={persistedMessageIds}
@@ -336,8 +337,10 @@ export function Chat({
           setInput={setInput}
           regenerate={regenerate}
           inputArea={inputArea}
+          feed={isIdle(chat) ? suggestionsFeed : null}
         />
-      ) : (
+      ) : null}
+      {!isLoadingChat && !hasMessages ? (
         <NewChatView
           greeting={context ? null : getGreeting(firstName)}
           suggestions={context ? [] : CHAT_EXAMPLES}
@@ -348,13 +351,9 @@ export function Chat({
             });
             sendSuggestedMessage(text);
           }}
-          feed={
-            context ? null : (
-              <AssistantSuggestions onChatMessage={sendSuggestedMessage} />
-            )
-          }
+          feed={suggestionsFeed}
         />
-      )}
+      ) : null}
     </div>
   );
 }
@@ -367,6 +366,7 @@ function ChatMessagesView({
   setInput,
   regenerate,
   inputArea,
+  feed,
 }: {
   status: UseChatHelpers<ChatMessage>["status"];
   messages: ChatMessage[];
@@ -375,6 +375,7 @@ function ChatMessagesView({
   setInput: (input: string) => void;
   regenerate: UseChatHelpers<ChatMessage>["regenerate"];
   inputArea: React.ReactNode;
+  feed: React.ReactNode;
 }) {
   return (
     <>
@@ -387,6 +388,7 @@ function ChatMessagesView({
         setInput={setInput}
         regenerate={regenerate}
         isArtifactVisible={false}
+        afterMessages={feed}
         footer={
           <>
             <div className="relative z-10">{inputArea}</div>
@@ -454,7 +456,10 @@ function ChatTopBar({
 }) {
   return (
     <div className="relative mx-auto w-full max-w-[calc(var(--chat-max-w)+var(--chat-px)*2)] px-[var(--chat-px)] pt-2">
-      <div className="flex items-center justify-end gap-1">
+      {/* On phones, the app's sidebar button floats over this corner of the
+          page. The side panel covers it. */}
+      <div className={cn("flex items-center gap-1", !onClose && "max-md:pl-6")}>
+        <ChatTabs />
         {hasMessages ? <NewChatButton /> : null}
         <ChatHistoryDropdown />
         {onClose ? <CloseChatButton onClose={onClose} /> : null}
@@ -489,114 +494,6 @@ function CloseChatButton({ onClose }: { onClose: () => void }) {
         <XIcon className="size-5" aria-hidden="true" />
       </Button>
     </Tooltip>
-  );
-}
-
-function ChatHistoryDropdown() {
-  const [shouldLoadChats, setShouldLoadChats] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [renameTarget, setRenameTarget] = useState<ChatHistoryEntry | null>(
-    null,
-  );
-  const [deleteTarget, setDeleteTarget] = useState<ChatHistoryEntry | null>(
-    null,
-  );
-  const { chatId, setChatId } = useChat();
-  const { data, error, isLoading, mutate } = useChats(shouldLoadChats);
-
-  return (
-    <>
-      <DropdownMenu
-        open={open}
-        onOpenChange={(value) => {
-          setOpen(value);
-          if (value) setShouldLoadChats(true);
-        }}
-      >
-        <Tooltip content="View previous conversations">
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              onMouseEnter={() => setShouldLoadChats(true)}
-              onClick={() => {
-                setShouldLoadChats(true);
-                mutate();
-              }}
-            >
-              <HistoryIcon className="size-5" />
-              <span className="sr-only">Chat History</span>
-            </Button>
-          </DropdownMenuTrigger>
-        </Tooltip>
-        <DropdownMenuContent align="end" className="w-72">
-          <LoadingContent
-            loading={isLoading}
-            error={error}
-            loadingComponent={
-              <DropdownMenuItem
-                disabled
-                className="flex items-center justify-center"
-              >
-                <Loader2 className="mr-2 size-4 animate-spin" />
-                Loading chats...
-              </DropdownMenuItem>
-            }
-            errorComponent={
-              <DropdownMenuItem disabled>Error loading chats</DropdownMenuItem>
-            }
-          >
-            {data && data.chats.length > 0 ? (
-              data.chats.map((chatItem) => (
-                <ChatHistoryItem
-                  key={chatItem.id}
-                  chat={chatItem}
-                  onSelect={() => {
-                    setOpen(false);
-                    setChatId(chatItem.id);
-                  }}
-                  onRename={() => {
-                    setOpen(false);
-                    setRenameTarget(chatItem);
-                  }}
-                  onDelete={() => {
-                    setOpen(false);
-                    setDeleteTarget(chatItem);
-                  }}
-                />
-              ))
-            ) : (
-              <DropdownMenuItem disabled>
-                No previous chats found
-              </DropdownMenuItem>
-            )}
-          </LoadingContent>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      <RenameChatDialog
-        open={renameTarget !== null}
-        onOpenChange={(value) => {
-          if (!value) setRenameTarget(null);
-        }}
-        chatId={renameTarget?.id ?? ""}
-        currentName={renameTarget?.name ?? ""}
-        defaultLabel={renameTarget ? getChatHistoryLabel(renameTarget) : ""}
-        onRenamed={mutate}
-      />
-      <DeleteChatDialog
-        open={deleteTarget !== null}
-        onOpenChange={(value) => {
-          if (!value) setDeleteTarget(null);
-        }}
-        chatId={deleteTarget?.id ?? ""}
-        label={deleteTarget ? getChatHistoryLabel(deleteTarget) : ""}
-        onDeleted={() => {
-          if (deleteTarget && chatId === deleteTarget.id) setChatId(null);
-          mutate();
-        }}
-      />
-    </>
   );
 }
 
@@ -637,6 +534,32 @@ function ChatContextChip({
         </Button>
       </div>
     </div>
+  );
+}
+
+// Showing a chat is what marks its new results as read.
+function useMarkChatRead() {
+  const { emailAccountId } = useAccount();
+  const { chatId } = useChat();
+  const { data, mutate } = useChats(true);
+  const isUnread = !!data?.chats.find(({ id }) => id === chatId)?.hasUnread;
+
+  useEffect(() => {
+    if (!chatId || !isUnread) return;
+    // If this fails, the dot stays until the chat is opened again.
+    markChatReadAction(emailAccountId, { chatId })
+      .then(() => mutate())
+      .catch(() => undefined);
+  }, [chatId, emailAccountId, isUnread, mutate]);
+}
+
+function isIdle({ messages, status }: ReturnType<typeof useChat>["chat"]) {
+  // Messages sent since the chat was loaded have no saved time yet.
+  const lastMessageAt = messages.at(-1)?.metadata?.createdAt;
+  return (
+    status === "ready" &&
+    !!lastMessageAt &&
+    Date.now() - new Date(lastMessageAt).getTime() > SUGGESTIONS_IDLE_MS
   );
 }
 
