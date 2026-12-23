@@ -131,7 +131,12 @@ function getDetails(
   fields: object,
   parentLabel?: string,
 ): { label: string; value: string }[] {
-  return Object.entries(fields).flatMap(([key, value]) =>
+  // Saving the chat reorders the fields: Postgres puts the shorter names first.
+  // Doing the same here keeps them from moving when the saved chat loads.
+  const entries = Object.entries(fields).sort(
+    ([a], [b]) => a.length - b.length || (a < b ? -1 : 1),
+  );
+  return entries.flatMap(([key, value]) =>
     getFieldDetails(
       parentLabel ? `${parentLabel} › ${getLabel(key)}` : getLabel(key),
       value,

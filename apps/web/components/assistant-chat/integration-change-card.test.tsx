@@ -50,14 +50,35 @@ describe("PendingIntegrationChangeCard", () => {
       "Add tasks in Todoist",
     );
     expect(getDetails()).toEqual([
-      ["Tasks 1 › Content", "Call Sam"],
       ["Tasks 1 › Labels", "work, calls"],
+      ["Tasks 1 › Content", "Call Sam"],
       ["Tasks 2 › Content", "Call Ana"],
-      ["Tasks 2 › Due string", "(empty)"],
       ["Tasks 2 › Is urgent", "No"],
-      ["Project id", "(empty)"],
+      ["Tasks 2 › Due string", "(empty)"],
       ["Options", "(empty)"],
+      ["Project id", "(empty)"],
     ]);
+  });
+
+  it("keeps the fields in place when the saved chat reorders them", () => {
+    const change = { integration: "attio", app: "Attio", tool: "create-note" };
+    renderCard({
+      change: {
+        ...change,
+        args: { parent_object: "companies", title: "Product review" },
+      },
+    });
+    const prepared = getDetails();
+    cleanup();
+
+    renderCard({
+      change: {
+        ...change,
+        args: { title: "Product review", parent_object: "companies" },
+      },
+    });
+
+    expect(getDetails()).toEqual(prepared);
   });
 
   it("links to the change once it's made", async () => {
