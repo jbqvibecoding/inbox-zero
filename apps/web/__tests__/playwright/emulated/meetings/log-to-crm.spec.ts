@@ -98,10 +98,11 @@ test("has the chat prepare a note about the meeting in Attio", async ({
   ).toBeVisible({ timeout: 60_000 });
   await capturePlaywrightCheckpoint(page, testInfo, "log-to-crm-card");
 
-  const [firstRequest] = await getLlmRequests();
-  const prompt = firstRequest?.messages
-    .map(({ content }) => content)
-    .join("\n");
+  // Other specs and background tasks send the model requests too
+  const prompts = (await getLlmRequests()).map(({ messages }) =>
+    messages.map(({ content }) => content).join("\n"),
+  );
+  const prompt = prompts.find((text) => text.includes(CRM_MESSAGE));
   expect(prompt).toContain("Title: Recorded product review");
   expect(prompt).toContain(
     "- Prepare the customer announcement. (owner: Jordan)",
