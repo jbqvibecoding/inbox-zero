@@ -425,6 +425,7 @@ describe("getAssistantSuggestions", () => {
         ruleId: "rule-2",
         ruleName: "Receipts",
         actionType: ActionType.FORWARD,
+        integrationName: null,
       },
     ]);
     prisma.classificationFeedback.findMany.mockResolvedValue(

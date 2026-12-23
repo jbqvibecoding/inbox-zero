@@ -1,5 +1,8 @@
 import { expect } from "@playwright/test";
 import { test } from "../playwright-test";
+import { getEmailAccountId } from "../account-test-helpers";
+import { connectMcpApp, disconnectMcpApp } from "../mcp-app-test-helpers";
+import { capturePlaywrightCheckpoint } from "../playwright-evidence";
 import {
   getIntegrationRow,
   getIntegrationToolCard,
@@ -45,6 +48,41 @@ test("persists which read tools are enabled", async ({ page }) => {
   await expect(
     page.getByRole("menuitem", { name: "Manage tools (0 of 2 on)" }),
   ).toBeVisible();
+});
+
+test("asks for permission to make changes in Linear, which starts read-only", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(360_000);
+  const consentUrl = "https://linear.app/oauth/authorize?scope=read+write";
+  let requestedAccess: string | null = null;
+  await page.route("**/api/mcp/linear/auth-url*", (route) => {
+    requestedAccess = new URL(route.request().url()).searchParams.get("access");
+    return route.fulfill({ json: { url: consentUrl } });
+  });
+  await page.route(consentUrl, (route) =>
+    route.fulfill({ contentType: "text/html", body: "Linear consent" }),
+  );
+
+  const emailAccountId = await getEmailAccountId(page);
+  await connectMcpApp(emailAccountId, "linear");
+  try {
+    await openIntegrations(page);
+    const linearRow = getIntegrationRow(page, "Linear");
+    await expect(
+      linearRow.getByText("Looks things up, but can't make changes"),
+    ).toBeVisible({ timeout: 60_000 });
+    await capturePlaywrightCheckpoint(page, testInfo, "linear-read-only");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await linearRow.scrollIntoViewIfNeeded();
+    await capturePlaywrightCheckpoint(page, testInfo, "linear-read-only-phone");
+
+    await linearRow.getByRole("button", { name: "Allow changes" }).click();
+    await expect(page.getByText("Linear consent")).toBeVisible();
+    expect(requestedAccess).toBe("write");
+  } finally {
+    await disconnectMcpApp(emailAccountId, "linear");
+  }
 });
 
 test("persists pause state and disconnects the integration", async ({

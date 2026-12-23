@@ -10,9 +10,12 @@ import {
 } from "@/utils/ai/rule/create-rule-schema";
 import { isDuplicateError } from "@/utils/prisma-helpers";
 import {
+  getApprovalSettingForLlm,
   inheritApprovalSettings,
-  shouldHoldForApproval,
 } from "@/utils/action-approval";
+import { SafeError } from "@/utils/error";
+import { getIntegrationActionForLlm } from "@/utils/mcp/tool-specs";
+import { resolveIntegrationActions } from "@/utils/rule/integration-actions";
 import {
   partialUpdateRule,
   setRuleEnabled,
@@ -150,6 +153,9 @@ export const updateRuleTool = ({
                 folderName: true,
                 delayInMinutes: true,
                 requireApproval: true,
+                integrationName: true,
+                integrationToolName: true,
+                integrationArgs: true,
               },
             },
           },
@@ -193,28 +199,33 @@ export const updateRuleTool = ({
           }),
           conditionalOperator: rule.conditionalOperator,
         };
-        const originalActions = rule.actions.map((action) => ({
-          type: action.type,
-          fields: filterNullProperties(
-            buildProviderRuleActionFields({
-              provider,
-              fields: {
-                label: action.label,
-                content: action.content,
-                to: action.to,
-                cc: action.cc,
-                bcc: action.bcc,
-                subject: action.subject,
-                webhookUrl: action.url,
-                folderName: action.folderName,
-              },
-            }),
-          ),
-          delayInMinutes: action.delayInMinutes,
-          ...(shouldHoldForApproval(action) && {
-            requireApproval: true as const,
-          }),
-        }));
+        const originalActions = rule.actions.map((action) => {
+          const integrationAction = getIntegrationActionForLlm(action);
+
+          return {
+            type: action.type,
+            ...integrationAction,
+            fields:
+              integrationAction?.fields ??
+              filterNullProperties(
+                buildProviderRuleActionFields({
+                  provider,
+                  fields: {
+                    label: action.label,
+                    content: action.content,
+                    to: action.to,
+                    cc: action.cc,
+                    bcc: action.bcc,
+                    subject: action.subject,
+                    webhookUrl: action.url,
+                    folderName: action.folderName,
+                  },
+                }),
+              ),
+            delayInMinutes: action.delayInMinutes,
+            ...getApprovalSettingForLlm(action),
+          };
+        });
         const requestedChangesAlreadyMatchRule = !ruleUpdateHasChanges({
           updates,
           rule,
@@ -252,6 +263,26 @@ export const updateRuleTool = ({
           };
         }
 
+        // Before the first write, so an app that can't run its action doesn't
+        // leave the rule half updated
+        const updatedActions =
+          effectiveUpdates.actions &&
+          (await resolveIntegrationActions({
+            actions: effectiveUpdates.actions.map((action) => ({
+              type: action.type,
+              integration: action.integration,
+              fields: buildProviderRuleActionFields({
+                provider,
+                fields: action.fields ?? {},
+              }),
+              delayInMinutes: action.delayInMinutes ?? null,
+              requireApproval: action.requireApproval ?? null,
+            })),
+            currentActions: rule.actions,
+            emailAccountId,
+            logger,
+          }));
+
         if (effectiveUpdates.name || effectiveUpdates.condition) {
           await partialUpdateRule({
             ruleId: rule.id,
@@ -264,18 +295,10 @@ export const updateRuleTool = ({
           });
         }
 
-        if (effectiveUpdates.actions) {
+        if (updatedActions) {
           await updateRuleActions({
             ruleId: rule.id,
-            actions: effectiveUpdates.actions.map((action) => ({
-              type: action.type,
-              fields: buildProviderRuleActionFields({
-                provider,
-                fields: action.fields ?? {},
-              }),
-              delayInMinutes: action.delayInMinutes ?? null,
-              requireApproval: action.requireApproval ?? null,
-            })),
+            actions: updatedActions,
             provider,
             emailAccountId,
             logger,
@@ -330,7 +353,10 @@ export const updateRuleTool = ({
 
         return {
           success: false,
-          error: "Failed to update rule",
+          error:
+            error instanceof SafeError
+              ? error.message
+              : "Failed to update rule",
         };
       } finally {
         releaseNextUpdate();
@@ -359,9 +385,10 @@ export type UpdateRuleOutput = {
   updatedConditions?: PatchCondition;
   originalActions?: Array<{
     type: ActionType;
+    integration?: string;
     fields: Record<string, string | null>;
     delayInMinutes?: number | null;
-    requireApproval?: true;
+    requireApproval?: boolean;
   }>;
   updatedActions?: RuleAction[];
   currentRule?: AssistantRuleSnapshot["rules"][number];
@@ -525,11 +552,8 @@ function actionsLookCopiedFromRule(
 ) {
   // An action that leaves approval unset keeps the rule's current setting.
   const resolvedActions = inheritApprovalSettings(
-    actions,
-    originalActions.map((action) => ({
-      type: action.type,
-      requireApproval: Boolean(action.requireApproval),
-    })),
+    actions.map(withIntegrationName),
+    originalActions.map(withIntegrationName),
   );
   return (
     JSON.stringify(resolvedActions.map(normalizeActionForComparison)) ===
@@ -537,14 +561,22 @@ function actionsLookCopiedFromRule(
   );
 }
 
+function withIntegrationName<T extends { integration?: string | null }>(
+  action: T,
+) {
+  return { ...action, integrationName: action.integration };
+}
+
 function normalizeActionForComparison(action: {
   delayInMinutes?: number | null;
   fields?: Record<string, string | null> | null;
+  integration?: string | null;
   requireApproval?: boolean | null;
   type: string;
 }) {
   return {
     type: action.type,
+    integration: action.integration ?? null,
     delayInMinutes: action.delayInMinutes ?? null,
     requireApproval: Boolean(action.requireApproval),
     fields: Object.fromEntries(

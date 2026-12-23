@@ -4,6 +4,7 @@ import {
   type ExecutedActionStatus,
 } from "@/generated/prisma/enums";
 import { ONE_DAY_MS } from "@/utils/date";
+import { getIntegrationActionSpec } from "@/utils/mcp/tool-specs";
 
 // Actions with an effect outside the mailbox. Only these can wait for approval.
 const APPROVABLE_ACTION_TYPES: ActionType[] = [
@@ -71,17 +72,35 @@ export const APPROVAL_DECISION_MESSAGES: Record<
   },
 };
 
+type ApprovableAction = {
+  type: ActionType;
+  integrationName?: string | null;
+  requireApproval?: boolean | null;
+};
+
 export function canActionRequireApproval(actionType: ActionType): boolean {
   return APPROVABLE_ACTION_TYPES.includes(actionType);
 }
 
-export function shouldHoldForApproval(action: {
-  type: ActionType;
-  requireApproval?: boolean | null;
+export function requiresApprovalByDefault(action: {
+  integrationName?: string | null;
 }): boolean {
+  return Boolean(getIntegrationActionSpec(action)?.requiresApprovalByDefault);
+}
+
+export function shouldHoldForApproval(action: ApprovableAction): boolean {
   return (
     Boolean(action.requireApproval) && canActionRequireApproval(action.type)
   );
+}
+
+// How the setting reads to the AI: left out when the action runs without
+// asking, unless actions like it ask by default.
+export function getApprovalSettingForLlm(action: ApprovableAction) {
+  const requireApproval = shouldHoldForApproval(action);
+  return requireApproval || requiresApprovalByDefault(action)
+    ? { requireApproval }
+    : {};
 }
 
 // Reads a decision back from a stored action. Null while the action still
@@ -112,23 +131,31 @@ export function isApprovalExpired(createdAt: Date, now = new Date()): boolean {
 
 // Chat, API, and mobile edits rewrite a rule's actions without knowing about
 // approval. An action they leave unset keeps the setting of the rule's existing
-// action of the same type, so an edit never silently turns "ask me first" off.
-export function inheritApprovalSettings<
-  T extends { type: ActionType; requireApproval?: boolean | null },
->(
+// action of the same kind, so an edit never silently turns "ask me first" off.
+// An action the rule didn't have yet gets the default for its kind.
+export function inheritApprovalSettings<T extends ApprovableAction>(
   actions: T[],
-  existingActions: { type: ActionType; requireApproval: boolean }[],
+  existingActions: ApprovableAction[],
 ): (Omit<T, "requireApproval"> & { requireApproval: boolean })[] {
-  const typesRequiringApproval = new Set(
-    existingActions
-      .filter((action) => action.requireApproval)
-      .map((action) => action.type),
-  );
-
   return actions.map((action) => ({
     ...action,
     requireApproval:
       canActionRequireApproval(action.type) &&
-      (action.requireApproval ?? typesRequiringApproval.has(action.type)),
+      (action.requireApproval ??
+        getExistingSetting(action, existingActions) ??
+        requiresApprovalByDefault(action)),
   }));
+}
+
+function getExistingSetting(
+  action: ApprovableAction,
+  existingActions: ApprovableAction[],
+) {
+  const sameKind = existingActions.filter(
+    (existing) =>
+      existing.type === action.type &&
+      (existing.integrationName ?? null) === (action.integrationName ?? null),
+  );
+  if (!sameKind.length) return;
+  return sameKind.some((existing) => existing.requireApproval);
 }

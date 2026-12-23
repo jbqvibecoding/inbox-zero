@@ -29,13 +29,13 @@ import {
   getStopAskingSuggestions,
   rejectPendingAction,
 } from "@/utils/action-approval.server";
-import { ACTION_TYPE_LABELS } from "@/utils/action-display";
+import { getActionLabel } from "@/utils/action-display";
 import { SafeError } from "@/utils/error";
 import type { Logger } from "@/utils/logger";
 import { emailToContent } from "@/utils/mail";
 import {
+  getIntegrationActionDetails,
   getIntegrationActionDisplayValue,
-  getIntegrationActionLabel,
 } from "@/utils/mcp/tool-specs";
 import {
   getSlackTeamId,
@@ -698,12 +698,6 @@ function buildDecidedApprovalCard({
   return Card({ title: `${TONE_EMOJI[tone]} ${title}`, children });
 }
 
-function getActionLabel(action: ApprovalCardAction): string {
-  return action.type === ActionType.INTEGRATION
-    ? getIntegrationActionLabel(action)
-    : ACTION_TYPE_LABELS[action.type];
-}
-
 // Plain lines describing exactly what the action will do. Callers escape them.
 function getActionDetails(
   action: ApprovalCardAction,
@@ -714,8 +708,14 @@ function getActionDetails(
   }
 
   if (action.type === ActionType.INTEGRATION) {
-    const value = getIntegrationActionDisplayValue(action);
-    return value ? [truncate(value, ACTION_CONTENT_PREVIEW_MAX_CHARS)] : [];
+    const details = includeContent
+      ? getIntegrationActionDetails(action).map(
+          ({ label, value }) => `${label}: ${removeExcessiveWhitespace(value)}`,
+        )
+      : [getIntegrationActionDisplayValue(action)];
+    return details
+      .filter((detail) => detail !== null)
+      .map((detail) => truncate(detail, ACTION_CONTENT_PREVIEW_MAX_CHARS));
   }
 
   const lines = [
@@ -873,7 +873,9 @@ async function completesStopAskingStreak({
       ruleId,
     });
     return suggestions.some(
-      (suggestion) => suggestion.actionType === action.type,
+      (suggestion) =>
+        suggestion.actionType === action.type &&
+        suggestion.integrationName === action.integrationName,
     );
   } catch (error) {
     logger.warn("Failed to check the approval streak", { error });

@@ -59,6 +59,7 @@ describe("createRuleSchema", () => {
       actions: [
         {
           type: ActionType.INTEGRATION,
+          integration: "todoist",
           fields: { content: "Follow up" },
           delayInMinutes: null,
         },
@@ -69,6 +70,28 @@ describe("createRuleSchema", () => {
       false,
     );
     expect(createRuleSchema(provider, true).safeParse(rule).success).toBe(true);
+  });
+
+  it("needs a team for a Linear issue, but not the text the AI writes later", () => {
+    const parse = (fields: Record<string, string>) =>
+      createRuleSchema(provider, true).safeParse({
+        name: "Bugs",
+        condition: {
+          conditionalOperator: null,
+          aiInstructions: "Bug reports",
+          static: null,
+        },
+        actions: [
+          { type: ActionType.INTEGRATION, integration: "linear", fields },
+        ],
+      });
+
+    const result = parse({ team: "Engineering" });
+    expect(result.data?.actions[0]).toMatchObject({
+      integration: "linear",
+      fields: { team: "Engineering", title: null, description: null },
+    });
+    expect(parse({ title: "Fix the bug" }).success).toBe(false);
   });
 
   it("rejects SEND_EMAIL without fields.to", () => {

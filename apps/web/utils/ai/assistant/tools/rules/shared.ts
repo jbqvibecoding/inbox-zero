@@ -61,6 +61,7 @@ export function buildCreateRuleSchemaFromChatToolInput(
     condition: input.condition,
     actions: input.actions.map((action) => ({
       type: action.type,
+      ...(action.integration && { integration: action.integration }),
       fields: action.fields
         ? buildProviderRuleActionFields({ provider, fields: action.fields })
         : null,

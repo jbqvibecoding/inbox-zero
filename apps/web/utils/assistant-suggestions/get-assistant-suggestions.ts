@@ -59,6 +59,7 @@ type AssistantSuggestion =
       ruleId: string;
       ruleName: string;
       actionType: ActionType;
+      integrationName: string | null;
     }
   | {
       type: "repeated-task";
@@ -237,11 +238,9 @@ async function getStopAskingCards({
   emailAccountId: string;
 }): Promise<AssistantSuggestion[]> {
   const suggestions = await getStopAskingSuggestions({ emailAccountId });
-  return suggestions.map(({ ruleId, ruleName, actionType }) => ({
+  return suggestions.map((suggestion) => ({
     type: "stop-asking",
-    ruleId,
-    ruleName,
-    actionType,
+    ...suggestion,
   }));
 }
 

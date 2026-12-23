@@ -34,7 +34,7 @@ import {
   type ApprovalDecision,
   STOP_ASKING_STREAK,
 } from "@/utils/action-approval";
-import { ACTION_TYPE_LABELS } from "@/utils/action-display";
+import { getActionLabel } from "@/utils/action-display";
 import { getActionErrorMessage } from "@/utils/error";
 import type { ParsedMessage } from "@/utils/types";
 
@@ -98,7 +98,7 @@ function StopAskingSuggestions() {
 
   return data.suggestions.map((suggestion) => (
     <StopAskingSuggestionCard
-      key={`${suggestion.ruleId}:${suggestion.actionType}`}
+      key={`${suggestion.ruleId}:${suggestion.actionType}:${suggestion.integrationName}`}
       suggestion={suggestion}
       onChanged={() => mutate()}
     />
@@ -113,7 +113,8 @@ function StopAskingSuggestionCard({
   onChanged: () => void;
 }) {
   const { emailAccountId } = useAccount();
-  const actionLabel = ACTION_TYPE_LABELS[suggestion.actionType];
+  const { ruleId, actionType, integrationName } = suggestion;
+  const actionLabel = getActionLabel({ type: actionType, integrationName });
 
   const { execute, isExecuting } = useAction(
     stopAskingForApprovalAction.bind(null, emailAccountId),
@@ -153,12 +154,7 @@ function StopAskingSuggestionCard({
             size="sm"
             loading={isExecuting}
             disabled={isDismissing}
-            onClick={() =>
-              execute({
-                ruleId: suggestion.ruleId,
-                actionType: suggestion.actionType,
-              })
-            }
+            onClick={() => execute({ ruleId, actionType, integrationName })}
           >
             Stop asking
           </Button>
@@ -170,8 +166,9 @@ function StopAskingSuggestionCard({
             onClick={() =>
               dismiss({
                 type: "stop-asking",
-                ruleId: suggestion.ruleId,
-                actionType: suggestion.actionType,
+                ruleId,
+                actionType,
+                integrationName,
               })
             }
           >

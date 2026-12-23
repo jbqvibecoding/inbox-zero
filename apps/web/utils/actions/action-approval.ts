@@ -66,8 +66,13 @@ export const stopAskingForApprovalAction = actionClient
   .action(
     async ({
       ctx: { emailAccountId },
-      parsedInput: { ruleId, actionType },
+      parsedInput: { ruleId, actionType, integrationName },
     }) => {
-      await stopRequiringApproval({ ruleId, emailAccountId, actionType });
+      await stopRequiringApproval({
+        ruleId,
+        emailAccountId,
+        actionType,
+        integrationName: integrationName ?? null,
+      });
     },
   );

@@ -29,7 +29,7 @@ import { usePremium } from "@/hooks/usePremium";
 import { useProductAnalytics } from "@/hooks/useProductAnalytics";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { STOP_ASKING_STREAK } from "@/utils/action-approval";
-import { ACTION_TYPE_LABELS } from "@/utils/action-display";
+import { getActionLabel } from "@/utils/action-display";
 import { stopAskingForApprovalAction } from "@/utils/actions/action-approval";
 import {
   decidePatternSuggestionAction,
@@ -268,7 +268,7 @@ function StopAskingButton({
     {
       onSuccess: () => {
         toastSuccess({
-          description: `${ACTION_TYPE_LABELS[suggestion.actionType]} in ${suggestion.ruleName} will run without asking.`,
+          description: `${getSuggestionActionLabel(suggestion)} in ${suggestion.ruleName} will run without asking.`,
         });
         onChanged();
       },
@@ -287,6 +287,7 @@ function StopAskingButton({
         execute({
           ruleId: suggestion.ruleId,
           actionType: suggestion.actionType,
+          integrationName: suggestion.integrationName,
         });
       }}
     >
@@ -400,7 +401,7 @@ function getSuggestionText(suggestion: Suggestion) {
     case "stop-asking":
       return {
         icon: ShieldCheckIcon,
-        title: `You approved ${ACTION_TYPE_LABELS[suggestion.actionType]} in ${suggestion.ruleName} ${STOP_ASKING_STREAK} times in a row`,
+        title: `You approved ${getSuggestionActionLabel(suggestion)} in ${suggestion.ruleName} ${STOP_ASKING_STREAK} times in a row`,
         description:
           "Let it run without asking? Anything already waiting still needs your decision.",
       };
@@ -434,6 +435,13 @@ function getSuggestionText(suggestion: Suggestion) {
   }
 }
 
+function getSuggestionActionLabel({
+  actionType,
+  integrationName,
+}: Extract<Suggestion, { type: "stop-asking" }>) {
+  return getActionLabel({ type: actionType, integrationName });
+}
+
 function getSuggestionKey(suggestion: Suggestion) {
   if (suggestion.type === "repeated-task") {
     return `repeated-task:${suggestion.id}`;
@@ -452,6 +460,7 @@ function getDismissInput(
         type: suggestion.type,
         ruleId: suggestion.ruleId,
         actionType: suggestion.actionType,
+        integrationName: suggestion.integrationName,
       };
     default:
       return { type: suggestion.type };

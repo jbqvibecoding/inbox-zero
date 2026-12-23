@@ -152,6 +152,7 @@ type StopAskingSuggestion = {
   ruleId: string;
   ruleName: string;
   actionType: ActionType;
+  integrationName: string | null;
 };
 
 // Suggests letting a rule's action run without asking once the user approved
@@ -169,6 +170,7 @@ export async function getStopAskingSuggestions({
     where: { emailAccountId, requireApproval: true, ...(ruleId && { ruleId }) },
     select: {
       type: true,
+      integrationName: true,
       updatedAt: true,
       rule: { select: { id: true, name: true } },
     },
@@ -180,6 +182,7 @@ export async function getStopAskingSuggestions({
       type: "stop-asking",
       ruleId: action.rule.id,
       actionType: action.type,
+      integrationName: action.integrationName,
     }),
   );
   const dismissals = await prisma.assistantSuggestionDismissal.findMany({
@@ -204,6 +207,7 @@ export async function getStopAskingSuggestions({
       const decisions = await prisma.executedAction.findMany({
         where: {
           type: first.type,
+          integrationName: first.integrationName,
           approvalStatus: {
             in: [ActionApprovalStatus.APPROVED, ActionApprovalStatus.REJECTED],
           },
@@ -227,6 +231,7 @@ export async function getStopAskingSuggestions({
         ruleId: first.rule.id,
         ruleName: first.rule.name,
         actionType: first.type,
+        integrationName: first.integrationName,
       };
     }),
   );

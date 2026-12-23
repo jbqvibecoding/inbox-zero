@@ -34,6 +34,7 @@ async function getApprovals({ emailAccountId }: { emailAccountId: string }) {
         url: true,
         integrationName: true,
         integrationToolName: true,
+        integrationArgs: true,
         executedRule: {
           select: {
             messageId: true,

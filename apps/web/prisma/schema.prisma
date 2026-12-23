@@ -1879,6 +1879,8 @@ model Meeting {
   emailAccountId String
   emailAccount   EmailAccount @relation(fields: [emailAccountId], references: [id], onDelete: Cascade)
 
+  tasks MeetingTask[]
+
   @@unique([emailAccountId, calendarEventId])
   // One summary per physical meeting even when the account has two calendars
   // holding the same event.
@@ -1887,6 +1889,30 @@ model Meeting {
   @@index([recordingId])
   // The stuck-processing sweep looks these up across every account.
   @@index([processingStatus, updatedAt])
+}
+
+// An action item created as a task in a connected app. The row is claimed
+// before the app is called, so a repeated request can't create a second task.
+model MeetingTask {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  actionItemIndex Int // Position in the summary's action items, which never change once written
+  integrationName String
+  status          MeetingTaskStatus @default(CREATING)
+  url             String?
+
+  meetingId String
+  meeting   Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@unique([meetingId, actionItemIndex, integrationName])
+}
+
+enum MeetingTaskStatus {
+  CREATING
+  CREATED
+  UNKNOWN // The app didn't answer, so the task may or may not exist
 }
 
 model MessagingChannel {
@@ -2164,7 +2190,9 @@ model McpIntegration {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  name String @unique // Lookup key to MCP_INTEGRATIONS config
+  // Lookup key to MCP_INTEGRATIONS config. "linear:write" only holds the OAuth
+  // client for connections that can make changes.
+  name String @unique
 
   // OAuth registration metadata (captured during dynamic registration)
   // These represent what the credentials below were registered for
@@ -2202,6 +2230,10 @@ model McpConnection {
   name     String
   isActive Boolean @default(true)
 
+  // Whether the user allowed changes, for integrations that ask for that
+  // separately (`writeAccess` in MCP_INTEGRATIONS). The others ignore it.
+  canWrite Boolean @default(false)
+
   // Encrypted credentials
   accessToken  String?
   refreshToken String?
@@ -2226,7 +2258,7 @@ model McpTool {
   description String?
   schema      Json?
   isEnabled   Boolean @default(true)
-  isWrite     Boolean @default(false) // Write tools only run inside rule actions, never in agents
+  isWrite     Boolean @default(false) // Agents can't run write tools. In chat they can only prepare a call for the user to confirm.
 
   connectionId String
   connection   McpConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)

@@ -20,6 +20,7 @@ async function getData(emailAccountId: string) {
         id: true,
         name: true,
         isActive: true,
+        canWrite: true,
         integration: { select: { id: true, name: true } },
         tools: {
           where: { isWrite: false },
@@ -48,17 +49,23 @@ async function getData(emailAccountId: string) {
         !integration.provider ||
         getIntegrationProvider(integration.provider.id).isConfigured(),
     )
-    .map((integration) => ({
-      name: integration.name,
-      displayName: integration.displayName,
-      shortName: integration.shortName,
-      description: integration.description,
-      url: integration.url,
-      comingSoon: integration.comingSoon,
-      authType: integration.authType,
-      isCustom: false,
-      connection: findConnection(integration.name),
-    }));
+    .map((integration) => {
+      const connection = findConnection(integration.name);
+
+      return {
+        name: integration.name,
+        displayName: integration.displayName,
+        shortName: integration.shortName,
+        description: integration.description,
+        url: integration.url,
+        comingSoon: integration.comingSoon,
+        authType: integration.authType,
+        isCustom: false,
+        isReadOnly:
+          !!integration.writeAccess && !!connection && !connection.canWrite,
+        connection,
+      };
+    });
 
   const custom = customIntegrations.map((integration) => {
     const host = getHostname(integration.serverUrl);
@@ -74,6 +81,7 @@ async function getData(emailAccountId: string) {
         ? fromDbAuthType(integration.authType)
         : ("oauth" as const),
       isCustom: true,
+      isReadOnly: false,
       connection: findConnection(integration.name),
     };
   });

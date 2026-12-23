@@ -519,11 +519,7 @@ function addIntegrationActionIssues({
   }
 
   const spec = getIntegrationToolSpec(integrationName, integrationToolName);
-  if (
-    !spec ||
-    !integrationToolName ||
-    !integration.ruleActionWriteTools?.includes(integrationToolName)
-  ) {
+  if (!spec) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       message: "Unsupported integration tool",

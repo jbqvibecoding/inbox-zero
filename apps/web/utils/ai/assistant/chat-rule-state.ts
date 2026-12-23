@@ -5,7 +5,8 @@ import {
   MessagingRoutePurpose,
 } from "@/generated/prisma/enums";
 import { filterNullProperties } from "@/utils";
-import { shouldHoldForApproval } from "@/utils/action-approval";
+import { getApprovalSettingForLlm } from "@/utils/action-approval";
+import { getIntegrationActionForLlm } from "@/utils/mcp/tool-specs";
 import { getMessagingProviderName } from "@/utils/messaging/platforms";
 import prisma from "@/utils/prisma";
 
@@ -32,6 +33,7 @@ export type AssistantRuleSnapshot = {
     };
     actions: Array<{
       type: ActionType;
+      integration?: string;
       fields: Partial<{
         label: string | null;
         content: string | null;
@@ -43,7 +45,7 @@ export type AssistantRuleSnapshot = {
         folderName: string | null;
       }>;
       delayInMinutes?: number | null;
-      requireApproval?: true;
+      requireApproval?: boolean;
     }>;
     enabled: boolean;
     runOnThreads: boolean;
@@ -85,6 +87,9 @@ export async function loadAssistantRuleSnapshot({
               folderName: true,
               delayInMinutes: true,
               requireApproval: true,
+              integrationName: true,
+              integrationToolName: true,
+              integrationArgs: true,
             },
           },
         },
@@ -138,23 +143,28 @@ export async function loadAssistantRuleSnapshot({
               ? rule.conditionalOperator
               : undefined,
         },
-        actions: rule.actions.map((action) => ({
-          type: action.type,
-          fields: filterNullProperties({
-            label: action.label,
-            content: action.content,
-            to: action.to,
-            cc: action.cc,
-            bcc: action.bcc,
-            subject: action.subject,
-            webhookUrl: action.url,
-            folderName: action.folderName,
-          }),
-          delayInMinutes: action.delayInMinutes,
-          ...(shouldHoldForApproval(action) && {
-            requireApproval: true as const,
-          }),
-        })),
+        actions: rule.actions.map((action) => {
+          const integrationAction = getIntegrationActionForLlm(action);
+
+          return {
+            type: action.type,
+            ...integrationAction,
+            fields:
+              integrationAction?.fields ??
+              filterNullProperties({
+                label: action.label,
+                content: action.content,
+                to: action.to,
+                cc: action.cc,
+                bcc: action.bcc,
+                subject: action.subject,
+                webhookUrl: action.url,
+                folderName: action.folderName,
+              }),
+            delayInMinutes: action.delayInMinutes,
+            ...getApprovalSettingForLlm(action),
+          };
+        }),
         enabled: rule.enabled,
         runOnThreads: rule.runOnThreads,
       };

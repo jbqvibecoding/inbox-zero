@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildIntegrationAction,
+  getIntegrationActionDetails,
   getIntegrationActionDisplayValue,
+  getIntegrationActionForLlm,
   getIntegrationActionLabel,
+  getIntegrationToolSpec,
 } from "./tool-specs";
 
 describe("getIntegrationActionLabel", () => {
@@ -69,5 +73,111 @@ describe("getIntegrationActionDisplayValue", () => {
         integrationArgs: { content: "   " },
       }),
     ).toBeNull();
+  });
+});
+
+describe("getIntegrationActionDetails", () => {
+  it("lists everything sent to the app, by name rather than id", () => {
+    expect(
+      getIntegrationActionDetails({
+        integrationName: "linear",
+        integrationToolName: "save_issue",
+        integrationArgs: {
+          team: "team-1",
+          teamName: "Engineering",
+          title: "Fix the login page",
+          description: "Two customers can't sign in.",
+        },
+      }),
+    ).toEqual([
+      { label: "Team", value: "Engineering" },
+      { label: "Title", value: "Fix the login page" },
+      { label: "Description", value: "Two customers can't sign in." },
+    ]);
+  });
+
+  it("leaves out what the AI hasn't written yet", () => {
+    expect(
+      getIntegrationActionDetails({
+        integrationName: "todoist",
+        integrationArgs: {
+          content: "",
+          projectId: "inbox",
+          projectName: "Inbox",
+          dueString: "ai",
+        },
+      }),
+    ).toEqual([{ label: "Project", value: "Inbox" }]);
+  });
+});
+
+describe("AI-written integration actions", () => {
+  const storedArgs = {
+    content: "Review the contract",
+    projectId: "project-1",
+    projectName: "Work",
+    dueString: "ai",
+  };
+
+  it("keeps the choices the AI can't see when it rewrites an action", () => {
+    const stored = buildIntegrationAction({
+      integration: "todoist",
+      fields: { content: "Read the contract" },
+      currentArgs: storedArgs,
+    });
+
+    expect(stored?.integrationArgs).toEqual({
+      ...storedArgs,
+      content: "Read the contract",
+    });
+  });
+
+  it("keeps the id of an option the AI repeats by name, and drops it for another", () => {
+    const rewrite = (team: string) =>
+      buildIntegrationAction({
+        integration: "linear",
+        fields: { team },
+        currentArgs: { team: "team-1", teamName: "Engineering" },
+      })?.integrationArgs;
+
+    expect(rewrite("engineering")).toEqual({
+      team: "team-1",
+      teamName: "Engineering",
+    });
+    expect(rewrite("Design")).toEqual({ team: "Design" });
+  });
+
+  it("shows the AI only what it could write itself", () => {
+    expect(
+      getIntegrationActionForLlm({
+        integrationName: "todoist",
+        integrationArgs: storedArgs,
+      }),
+    ).toEqual({
+      integration: "todoist",
+      fields: { content: "Review the contract" },
+    });
+    expect(
+      getIntegrationActionForLlm({
+        integrationName: "linear",
+        integrationArgs: { team: "team-1", teamName: "Engineering", title: "" },
+      }),
+    ).toEqual({ integration: "linear", fields: { team: "Engineering" } });
+  });
+});
+
+describe("Linear issues", () => {
+  const spec = getIntegrationToolSpec("linear", "save_issue");
+
+  it("never sends an id, which would change an existing issue", () => {
+    expect(
+      spec?.buildPayload({
+        id: "ISSUE-1",
+        team: "team-1",
+        teamName: "Engineering",
+        title: " Fix the login page ",
+        description: "",
+      }),
+    ).toEqual({ team: "team-1", title: "Fix the login page" });
   });
 });

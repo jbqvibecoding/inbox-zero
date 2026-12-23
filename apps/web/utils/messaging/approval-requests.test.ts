@@ -230,6 +230,39 @@ describe("sendApprovalRequests", () => {
     );
   });
 
+  it("shows everything a Linear issue will say", async () => {
+    prisma.messagingChannel.findMany.mockResolvedValue([slackChannel] as any);
+
+    await sendApprovalRequests({
+      emailAccountId: "account-1",
+      ruleName: "Bugs",
+      actions: [
+        {
+          ...forwardAction,
+          type: ActionType.INTEGRATION,
+          to: null,
+          content: null,
+          integrationName: "linear",
+          integrationToolName: "save_issue",
+          integrationArgs: {
+            team: "team-1",
+            teamName: "Engineering",
+            title: "Fix the login page",
+            description: "Two customers can't sign in.",
+          },
+        },
+      ],
+      email,
+      logger,
+    });
+
+    const text = vi.mocked(postMessageWithJoin).mock.calls[0]?.[2].text;
+    expect(text).toContain("Create Linear issue");
+    expect(text).toContain("Team: Engineering");
+    expect(text).toContain("Title: Fix the login page");
+    expect(text).toContain("Description: Two customers can't sign in.");
+  });
+
   it("keeps Telegram button payloads within Telegram's 64-byte limit", async () => {
     prisma.messagingChannel.findMany.mockResolvedValue([
       telegramChannel,
@@ -358,7 +391,7 @@ describe("handleApprovalRequestAction", () => {
         ruleId: "rule-1",
         ruleName: "Receipts",
         actionType: ActionType.FORWARD,
-        since: new Date("2026-12-01T00:00:00.000Z"),
+        integrationName: null,
       },
     ]);
     const { event } = makeSlackEvent({ actionId: APPROVE_ACTION_ID });

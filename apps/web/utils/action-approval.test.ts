@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ActionType } from "@/generated/prisma/enums";
 import {
+  getApprovalSettingForLlm,
   inheritApprovalSettings,
   isApprovalExpired,
   shouldHoldForApproval,
@@ -58,6 +59,64 @@ describe("inheritApprovalSettings", () => {
 
     expect(result[0].requireApproval).toBe(false);
   });
+
+  it("asks first for a new Linear action, unless told not to", () => {
+    const result = inheritApprovalSettings(
+      [
+        integrationAction("linear"),
+        { ...integrationAction("linear"), requireApproval: false },
+        integrationAction("todoist"),
+      ],
+      [],
+    );
+
+    expect(result.map((action) => action.requireApproval)).toEqual([
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  it("keeps a Linear action the user stopped approving as it is", () => {
+    const [linear] = inheritApprovalSettings(
+      [integrationAction("linear")],
+      [{ ...integrationAction("linear"), requireApproval: false }],
+    );
+
+    expect(linear.requireApproval).toBe(false);
+  });
+
+  it("doesn't mix up the settings of two apps in one rule", () => {
+    const result = inheritApprovalSettings(
+      [integrationAction("todoist"), integrationAction("linear")],
+      [
+        { ...integrationAction("todoist"), requireApproval: true },
+        { ...integrationAction("linear"), requireApproval: false },
+      ],
+    );
+
+    expect(result.map((action) => action.requireApproval)).toEqual([
+      true,
+      false,
+    ]);
+  });
+});
+
+describe("getApprovalSettingForLlm", () => {
+  it("only mentions an action that runs without asking when it usually asks", () => {
+    expect(
+      getApprovalSettingForLlm({
+        ...integrationAction("linear"),
+        requireApproval: false,
+      }),
+    ).toEqual({ requireApproval: false });
+    expect(
+      getApprovalSettingForLlm({
+        ...integrationAction("todoist"),
+        requireApproval: false,
+      }),
+    ).toEqual({});
+  });
 });
 
 describe("shouldHoldForApproval", () => {
@@ -95,3 +154,7 @@ describe("isApprovalExpired", () => {
     ).toBe(true);
   });
 });
+
+function integrationAction(integrationName: string) {
+  return { type: ActionType.INTEGRATION, integrationName };
+}

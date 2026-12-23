@@ -733,7 +733,11 @@ describe("rule history snapshots", () => {
       data: {
         actions: {
           updateMany: {
-            where: { type: ActionType.FORWARD, requireApproval: true },
+            where: {
+              type: ActionType.FORWARD,
+              integrationName: null,
+              requireApproval: true,
+            },
             data: { requireApproval: false },
           },
         },
@@ -744,6 +748,7 @@ describe("rule history snapshots", () => {
           ruleId: RULE_ID,
           emailAccountId: EMAIL_ACCOUNT_ID,
           actionType: ActionType.FORWARD,
+          integrationName: null,
         }),
     },
   ])("writes history when $name", async ({ data, triggerType, run }) => {
@@ -1298,6 +1303,7 @@ function deleteAction(): RuleAction {
 function integrationAction(): RuleAction {
   return {
     type: ActionType.INTEGRATION,
+    integration: "todoist",
     fields: { content: "Create a task" } as any,
     delayInMinutes: null,
   } as RuleAction;

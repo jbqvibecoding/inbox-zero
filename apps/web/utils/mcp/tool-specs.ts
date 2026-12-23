@@ -43,6 +43,11 @@ export type IntegrationArgControl =
       fallbackOptions?: readonly IntegrationArgOption[]; // always offered, even if the fetch fails
     };
 
+export type RemoteSelectControl = Extract<
+  IntegrationArgControl,
+  { type: "remote-select" }
+>;
+
 export type IntegrationArgSpec = {
   key: string; // key inside Action.integrationArgs
   label: string;
@@ -54,7 +59,9 @@ export type IntegrationArgSpec = {
   defaultDisplayValue?: string;
   displayValueKey?: string; // companion key holding a human label; never sent to the tool
   required?: boolean; // must resolve to a non-empty value at execution time
-  llmDescription?: string; // set => the rule-writing LLM may set this arg
+  // Set => the rule-writing LLM may set this arg. For a remote-select it gives
+  // the option's name, which is matched to the option when the rule is saved.
+  llmDescription?: string;
 };
 
 export type IntegrationToolSpec = {
@@ -62,6 +69,7 @@ export type IntegrationToolSpec = {
   tool: string;
   actionLabel: string;
   displayArgKey?: string;
+  requiresApprovalByDefault?: boolean; // new rule actions start with "Ask me first" on
   llmDescription: string; // describes the action to the rule-writing LLM
   args: readonly IntegrationArgSpec[];
   buildPayload: (resolved: Record<string, string>) => Record<string, unknown>;
@@ -118,7 +126,8 @@ const todoistAddTasksSpec: IntegrationToolSpec = {
       control: {
         type: "remote-select",
         optionsTool: "find-projects",
-        parseOptions: parseTodoistProjects,
+        parseOptions: (content) =>
+          parseNamedOptions(content, ["results", "projects"]),
         fallbackOptions: [TODOIST_INBOX_PROJECT],
       },
       defaultValue: TODOIST_INBOX_PROJECT.value,
@@ -160,8 +169,66 @@ const todoistAddTasksSpec: IntegrationToolSpec = {
   },
 };
 
+// The tool also updates issues when it gets an id, so the payload never has one.
+const linearSaveIssueSpec: IntegrationToolSpec = {
+  integration: "linear",
+  tool: "save_issue",
+  actionLabel: "Create Linear issue",
+  displayArgKey: "title",
+  requiresApprovalByDefault: true,
+  llmDescription:
+    "Create an issue in the user's Linear for the matching email. Only use this when the user explicitly asks to create Linear issues. Each issue waits for the user's approval unless requireApproval is false. Fails if Linear isn't connected with permission to create issues.",
+  args: [
+    {
+      key: "team",
+      label: "Team",
+      control: {
+        type: "remote-select",
+        optionsTool: "list_teams",
+        parseOptions: (content) =>
+          parseNamedOptions(content, ["teams", "results", "nodes"]),
+      },
+      displayValueKey: "teamName",
+      required: true,
+      llmDescription:
+        "The name of the Linear team to create the issue in. Ask the user which team if they haven't said.",
+    },
+    {
+      key: "title",
+      label: "Title",
+      control: { type: "text" },
+      placeholder: "AI writes a title from the email",
+      aiPrompt:
+        "A short issue title describing what needs to be done about this email. Use a few words, not a sentence.",
+      required: true,
+      llmDescription:
+        "The issue title. Leave empty unless the user asked for specific wording, and the AI writes a title from each matching email.",
+    },
+    {
+      key: "description",
+      label: "Description",
+      control: { type: "text" },
+      placeholder: "AI writes a short summary of the email",
+      aiPrompt:
+        "A short summary of the email for someone who hasn't read it: who is asking, what they need, and any deadline. Two to four sentences, using only what the email says.",
+      llmDescription:
+        "The issue description. Leave empty unless the user asked for specific wording, and the AI writes a short summary of each matching email.",
+    },
+  ],
+  buildPayload: (resolved) => {
+    const description = resolved.description?.trim() ?? "";
+
+    return {
+      title: resolved.title?.trim() ?? "",
+      team: resolved.team?.trim() ?? "",
+      ...(description && { description }),
+    };
+  },
+};
+
 export const INTEGRATION_TOOL_SPECS: readonly IntegrationToolSpec[] = [
   todoistAddTasksSpec,
+  linearSaveIssueSpec,
 ];
 
 export function getIntegrationToolSpec(
@@ -174,16 +241,21 @@ export function getIntegrationToolSpec(
   );
 }
 
-/**
- * The spec to assume when an action doesn't name its integration and tool
- * (AI- and API-authored actions only carry flat fields). Returns undefined once
- * a second write tool exists, so adding one forces callers to be explicit
- * instead of silently picking whichever spec happens to be first.
- */
-export function getOnlyIntegrationToolSpec(): IntegrationToolSpec | undefined {
-  return INTEGRATION_TOOL_SPECS.length === 1
-    ? INTEGRATION_TOOL_SPECS[0]
-    : undefined;
+type IntegrationActionRef = {
+  integrationName?: string | null;
+  // Every integration offers one action in rules, so its name can be left out
+  integrationToolName?: string | null;
+};
+
+export function getIntegrationActionSpec({
+  integrationName,
+  integrationToolName,
+}: IntegrationActionRef): IntegrationToolSpec | undefined {
+  return INTEGRATION_TOOL_SPECS.find(
+    (spec) =>
+      spec.integration === integrationName &&
+      (!integrationToolName || spec.tool === integrationToolName),
+  );
 }
 
 const GENERIC_INTEGRATION_ACTION_LABEL = "Add to integration";
@@ -192,40 +264,94 @@ const GENERIC_INTEGRATION_ACTION_LABEL = "Add to integration";
  * Names the action after the tool it calls. `ActionType` alone cannot say which
  * integration an action targets, so callers that have the action should pass it.
  */
-export function getIntegrationActionLabel(action?: {
-  integrationName?: string | null;
-  integrationToolName?: string | null;
-}): string {
-  // Only guess when the action names no tool at all. An action that names an
-  // unknown tool must not borrow another integration's label, or previews and
-  // history would describe the wrong action.
-  const namesTool = !!action?.integrationName || !!action?.integrationToolName;
-  const spec = namesTool
-    ? getIntegrationToolSpec(
-        action?.integrationName,
-        action?.integrationToolName,
-      )
-    : getOnlyIntegrationToolSpec();
-
-  return spec?.actionLabel ?? GENERIC_INTEGRATION_ACTION_LABEL;
+export function getIntegrationActionLabel(
+  action: IntegrationActionRef = {},
+): string {
+  return (
+    getIntegrationActionSpec(action)?.actionLabel ??
+    GENERIC_INTEGRATION_ACTION_LABEL
+  );
 }
 
-export function getIntegrationActionDisplayValue(action: {
-  integrationName?: string | null;
-  integrationToolName?: string | null;
-  integrationArgs?: unknown;
-}): string | null {
-  const namesTool = !!action.integrationName || !!action.integrationToolName;
-  const spec = namesTool
-    ? getIntegrationToolSpec(action.integrationName, action.integrationToolName)
-    : getOnlyIntegrationToolSpec();
+export function getIntegrationActionDisplayValue(
+  action: IntegrationActionRef & { integrationArgs?: unknown },
+): string | null {
+  const spec = getIntegrationActionSpec(action);
   if (!spec?.displayArgKey) return null;
 
-  const args = action.integrationArgs;
-  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  return readArg(action.integrationArgs, spec.displayArgKey) || null;
+}
 
-  const value = (args as Record<string, unknown>)[spec.displayArgKey];
-  return typeof value === "string" ? value.trim() || null : null;
+/** Everything the action sends to the app, for the user to review. */
+export function getIntegrationActionDetails(
+  action: IntegrationActionRef & { integrationArgs?: unknown },
+): { label: string; value: string }[] {
+  const spec = getIntegrationActionSpec(action);
+
+  return (spec?.args ?? []).flatMap((arg) => {
+    const value = getArgDisplayValue(arg, action.integrationArgs);
+    return value ? [{ label: arg.label, value }] : [];
+  });
+}
+
+/**
+ * The stored form of an action the AI wrote, which names the integration and
+ * puts the args in `fields`. An omitted field gets the spec's default, which
+ * usually means the AI writes it for each email.
+ */
+export function buildIntegrationAction({
+  integration,
+  fields,
+  currentArgs,
+}: {
+  integration?: string | null;
+  fields?: object | null;
+  currentArgs?: unknown; // The args of the action being rewritten
+}) {
+  const spec = getIntegrationActionSpec({ integrationName: integration });
+  if (!spec) return;
+
+  const args = buildDefaultIntegrationArgs(spec);
+  for (const arg of spec.args) {
+    const value = readArg(fields, arg.key);
+
+    // The AI doesn't see some args, and knows an option by its name only.
+    // Keep the user's choice unless the AI names another one.
+    if (!arg.llmDescription || isCurrentOption(arg, value, currentArgs)) {
+      Object.assign(args, pickArg(arg, currentArgs));
+      continue;
+    }
+
+    const storedValue = normalizeSelectArgValue(arg, value);
+    if (storedValue) args[arg.key] = storedValue;
+  }
+
+  return {
+    integrationName: spec.integration,
+    integrationToolName: spec.tool,
+    integrationArgs: args,
+  };
+}
+
+/** The reverse of buildIntegrationAction: what the AI would write for it. */
+export function getIntegrationActionForLlm(
+  action: IntegrationActionRef & { integrationArgs?: unknown },
+) {
+  const spec = getIntegrationActionSpec(action);
+  if (!spec) return;
+
+  const fields: Record<string, string> = {};
+  for (const arg of spec.args) {
+    if (!arg.llmDescription) continue;
+    const value = readArg(action.integrationArgs, arg.key);
+    if (!value || isAiFilledArgValue(arg, value)) continue;
+    fields[arg.key] =
+      (arg.displayValueKey &&
+        readArg(action.integrationArgs, arg.displayValueKey)) ||
+      value;
+  }
+
+  return { integration: spec.integration, fields };
 }
 
 /** Read tools the app calls directly to populate a remote-select. */
@@ -326,13 +452,56 @@ export function getSelectArgOptionLabel(
 
 /** Keys the spec owns, including display-only companions. */
 export function getIntegrationArgKeys(spec: IntegrationToolSpec): string[] {
-  return spec.args.flatMap((arg) =>
-    arg.displayValueKey ? [arg.key, arg.displayValueKey] : [arg.key],
+  return spec.args.flatMap(getArgKeys);
+}
+
+function readArg(args: unknown, key: string): string {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return "";
+  const value = (args as Record<string, unknown>)[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function pickArg(arg: IntegrationArgSpec, args: unknown) {
+  const picked: Record<string, string> = {};
+  for (const key of getArgKeys(arg)) {
+    const value = readArg(args, key);
+    if (value) picked[key] = value;
+  }
+  return picked;
+}
+
+function isCurrentOption(
+  arg: IntegrationArgSpec,
+  name: string,
+  currentArgs: unknown,
+) {
+  return (
+    !!name &&
+    !!arg.displayValueKey &&
+    name.toLowerCase() ===
+      readArg(currentArgs, arg.displayValueKey).toLowerCase()
   );
 }
 
-/** Reads Todoist's `find-projects` response into selectable options. */
-function parseTodoistProjects(content: unknown): IntegrationArgOption[] {
+function getArgKeys(arg: IntegrationArgSpec) {
+  return arg.displayValueKey ? [arg.key, arg.displayValueKey] : [arg.key];
+}
+
+function getArgDisplayValue(arg: IntegrationArgSpec, args: unknown) {
+  const value = readArg(args, arg.key);
+  if (!value || isAiFilledArgValue(arg, value)) return "";
+  if (arg.displayValueKey) return readArg(args, arg.displayValueKey) || value;
+  return getSelectArgOptionLabel(arg, value) ?? value;
+}
+
+/**
+ * Reads the items with an id and a name from a list tool's response. The list
+ * is the response itself, or under one of the given keys.
+ */
+function parseNamedOptions(
+  content: unknown,
+  listKeys: string[],
+): IntegrationArgOption[] {
   if (!Array.isArray(content)) return [];
 
   const options: IntegrationArgOption[] = [];
@@ -348,7 +517,7 @@ function parseTodoistProjects(content: unknown): IntegrationArgOption[] {
       continue;
     }
 
-    for (const candidate of extractTodoistProjectArray(parsed)) {
+    for (const candidate of extractList(parsed, listKeys)) {
       if (
         candidate &&
         typeof candidate === "object" &&
@@ -364,16 +533,13 @@ function parseTodoistProjects(content: unknown): IntegrationArgOption[] {
   return options;
 }
 
-function extractTodoistProjectArray(parsed: unknown): unknown[] {
+function extractList(parsed: unknown, listKeys: string[]): unknown[] {
   if (Array.isArray(parsed)) return parsed;
   if (!parsed || typeof parsed !== "object") return [];
-  if ("results" in parsed && Array.isArray(parsed.results)) {
-    return parsed.results;
-  }
-  if ("projects" in parsed && Array.isArray(parsed.projects)) {
-    return parsed.projects;
-  }
-  return [];
+
+  const lists = parsed as Record<string, unknown>;
+  const key = listKeys.find((listKey) => Array.isArray(lists[listKey]));
+  return key ? (lists[key] as unknown[]) : [];
 }
 
 function resolveSelectPayloadValue(

@@ -44,12 +44,14 @@ import {
 } from "@/components/ui/collapsible";
 import { Form } from "@/components/ui/form";
 import { ACTION_TYPE_LABELS, getActionIcon } from "@/utils/action-display";
+import { INTEGRATION_TOOL_SPECS } from "@/utils/mcp/tool-specs";
 import { useFolders } from "@/hooks/useFolders";
 import { isConversationStatusType } from "@/utils/reply-tracker/conversation-status-config";
 import { RuleSectionCard } from "@/app/(app)/[emailAccountId]/assistant/RuleSectionCard";
 import { ConditionSteps } from "@/app/(app)/[emailAccountId]/assistant/ConditionSteps";
 import {
   ActionSteps,
+  type ActionTypeOption,
   formatMessagingDestinationLabel,
 } from "@/app/(app)/[emailAccountId]/assistant/ActionSteps";
 import Link from "next/link";
@@ -824,12 +826,6 @@ function allowMultipleConditions(systemType: SystemType | null | undefined) {
   );
 }
 
-type ActionTypeOption = {
-  label: string;
-  value: ActionType;
-  dividerBefore?: boolean;
-};
-
 export function getRuleActionTypeOptions({
   provider,
   labelActionText,
@@ -842,7 +838,7 @@ export function getRuleActionTypeOptions({
   systemType: SystemType | null | undefined;
   existingActionTypes: ActionType[];
   integrationActionsEnabled: boolean;
-}): ActionTypeOption[] {
+}): Omit<ActionTypeOption, "icon">[] {
   const availableActions = new Set(
     getAvailableActionsForRuleEditor({
       provider,
@@ -935,13 +931,12 @@ export function getRuleActionTypeOptions({
         ]
       : []),
     ...(extraActions.has(ActionType.INTEGRATION)
-      ? [
-          {
-            label: ACTION_TYPE_LABELS[ActionType.INTEGRATION],
-            value: ActionType.INTEGRATION,
-            dividerBefore: true,
-          },
-        ]
+      ? INTEGRATION_TOOL_SPECS.map((spec, index) => ({
+          label: spec.actionLabel,
+          value: ActionType.INTEGRATION,
+          integrationName: spec.integration,
+          dividerBefore: index === 0,
+        }))
       : []),
     ...((systemType === SystemType.COLD_EMAIL &&
       env.NEXT_PUBLIC_IS_RESEND_CONFIGURED) ||

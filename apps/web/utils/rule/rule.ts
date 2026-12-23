@@ -34,20 +34,16 @@ import {
   assertRuleActionsEnabled,
   getDisabledRuleActionTypesToPreserve,
 } from "@/utils/rule-action-feature-gates";
-import { findIntegration } from "@/utils/mcp/integrations";
 import {
-  buildDefaultIntegrationArgs,
-  getIntegrationToolSpec,
-  getOnlyIntegrationToolSpec,
-  normalizeSelectArgValue,
-} from "@/utils/mcp/tool-specs";
+  assertIntegrationActionsEnabled,
+  resolveIntegrationActions,
+} from "@/utils/rule/integration-actions";
 import { assertNoSenderOnlyOverlap } from "@/utils/rule/sender-scope-overlap";
 import { canActionBeDelayed } from "@/utils/delayed-actions";
 import {
   inheritApprovalSettings,
   shouldHoldForApproval,
 } from "@/utils/action-approval";
-import { isIntegrationActionEnabledForEmailAccountId } from "@/utils/integration-action.server";
 
 export type RuleActionCreateData = Omit<
   Prisma.ActionCreateManyRuleInput,
@@ -217,16 +213,18 @@ export function setRuleEnabled({
   });
 }
 
-// Lets a rule's actions of one type run without asking. Actions already
-// waiting for approval still need a decision.
+// Lets a rule's actions of one type, and for integrations of one app, run
+// without asking. Actions already waiting for approval still need a decision.
 export function stopRequiringApproval({
   ruleId,
   emailAccountId,
   actionType,
+  integrationName,
 }: {
   ruleId: string;
   emailAccountId: string;
   actionType: ActionType;
+  integrationName: string | null;
 }) {
   return updateRuleAndQueueHistory({
     ruleId,
@@ -234,7 +232,7 @@ export function stopRequiringApproval({
     data: {
       actions: {
         updateMany: {
-          where: { type: actionType, requireApproval: true },
+          where: { type: actionType, integrationName, requireApproval: true },
           data: { requireApproval: false },
         },
       },
@@ -286,7 +284,10 @@ export async function createRuleWithResolvedActions({
       groupId: data.groupId ?? undefined,
       actions: {
         createMany: {
-          data: addNestedActionOwnershipToInputs(actions, emailAccountId),
+          data: addNestedActionOwnershipToInputs(
+            inheritApprovalSettings(actions, []),
+            emailAccountId,
+          ),
         },
       },
     },
@@ -311,7 +312,9 @@ export async function replaceRuleWithResolvedActions({
     where: { id: ruleId, emailAccountId },
     select: {
       ...RULE_SCOPE_SELECT,
-      actions: { select: { type: true, requireApproval: true } },
+      actions: {
+        select: { type: true, integrationName: true, requireApproval: true },
+      },
     },
   });
 
@@ -595,7 +598,7 @@ export async function updateRuleActions({
   logger,
 }: {
   ruleId: string;
-  actions: CreateOrUpdateRuleSchema["actions"];
+  actions: MappableAction[];
   provider: string;
   emailAccountId: string;
   logger: Logger;
@@ -604,7 +607,9 @@ export async function updateRuleActions({
     where: { id: ruleId, emailAccountId },
     select: {
       from: true,
-      actions: { select: { type: true, requireApproval: true } },
+      actions: {
+        select: { type: true, integrationName: true, requireApproval: true },
+      },
     },
   });
 
@@ -763,9 +768,13 @@ async function mapActionFields(
   logger: Logger,
 ) {
   await assertMessagingChannelsBelongToEmailAccount(actions, emailAccountId);
-  await assertIntegrationActionsConnected(actions, emailAccountId);
+  const resolvedActions = await resolveIntegrationActions({
+    actions,
+    emailAccountId,
+    logger,
+  });
 
-  const actionPromises = actions.map(
+  const actionPromises = resolvedActions.map(
     async (a): Promise<RuleActionCreateData> => {
       const to = a.fields?.to?.trim() || null;
       const recipientMessage = getMissingRecipientMessage({
@@ -814,10 +823,7 @@ async function mapActionFields(
         folderId = await emailProvider.getOrCreateFolderIdByName(folderName);
       }
 
-      const integrationFields =
-        a.type === ActionType.INTEGRATION
-          ? getIntegrationCreateFields(a)
-          : null;
+      const isIntegration = a.type === ActionType.INTEGRATION;
 
       return {
         type: a.type,
@@ -828,7 +834,7 @@ async function mapActionFields(
         cc: a.fields?.cc,
         bcc: a.fields?.bcc,
         subject: a.fields?.subject,
-        content: integrationFields ? null : a.fields?.content,
+        content: isIntegration ? null : a.fields?.content,
         url: a.fields?.webhookUrl,
         ...(isMicrosoftProvider(provider) && {
           folderName: folderName ?? null,
@@ -839,7 +845,11 @@ async function mapActionFields(
         staticAttachments:
           (a as { staticAttachments?: AttachmentSourceInput[] | null })
             .staticAttachments ?? undefined,
-        ...integrationFields,
+        ...(isIntegration && {
+          integrationName: a.integrationName,
+          integrationToolName: a.integrationToolName,
+          integrationArgs: a.integrationArgs ?? undefined,
+        }),
       };
     },
   );
@@ -847,32 +857,7 @@ async function mapActionFields(
   return Promise.all(actionPromises);
 }
 
-function getIntegrationCreateFields(action: MappableAction) {
-  // AI- and API-authored actions carry flat fields with no integration named,
-  // so fall back to the only write spec we have. getOnlyIntegrationToolSpec
-  // returns undefined once there are two, forcing an explicit choice then.
-  const defaultSpec = getOnlyIntegrationToolSpec();
-  const integrationName = action.integrationName ?? defaultSpec?.integration;
-  const integrationToolName = action.integrationToolName ?? defaultSpec?.tool;
-
-  return {
-    integrationName: integrationName ?? null,
-    integrationToolName: integrationToolName ?? null,
-    integrationArgs: (action.integrationArgs ??
-      buildIntegrationArgsFromFields({
-        integrationName,
-        integrationToolName,
-        fields: action.fields,
-      })) as Prisma.InputJsonValue,
-  };
-}
-
 function buildRiskAction(action: MappableAction): RiskAction {
-  const integrationFields =
-    action.type === ActionType.INTEGRATION
-      ? getIntegrationCreateFields(action)
-      : null;
-
   return {
     type: action.type,
     subject: action.fields?.subject ?? null,
@@ -880,97 +865,10 @@ function buildRiskAction(action: MappableAction): RiskAction {
     to: action.fields?.to?.trim() || null,
     cc: action.fields?.cc ?? null,
     bcc: action.fields?.bcc ?? null,
-    integrationName: integrationFields?.integrationName ?? null,
-    integrationToolName: integrationFields?.integrationToolName ?? null,
-    integrationArgs:
-      (integrationFields?.integrationArgs as Prisma.JsonValue | undefined) ??
-      null,
+    integrationName: action.integrationName,
+    integrationToolName: action.integrationToolName,
+    integrationArgs: action.integrationArgs,
   };
-}
-
-/**
- * Builds stored args from an AI-authored action's flat fields, applying the
- * spec's defaults so an omitted field means "the AI writes it at execution".
- */
-function buildIntegrationArgsFromFields({
-  integrationName,
-  integrationToolName,
-  fields,
-}: {
-  integrationName: string | null | undefined;
-  integrationToolName: string | null | undefined;
-  fields: MappableAction["fields"];
-}) {
-  const spec = getIntegrationToolSpec(integrationName, integrationToolName);
-  if (!spec) return {};
-
-  const args = buildDefaultIntegrationArgs(spec);
-
-  for (const arg of spec.args) {
-    const value = (
-      fields as Record<string, string | null | undefined> | null
-    )?.[arg.key];
-    if (value == null) continue;
-
-    const normalized =
-      arg.control.type === "select"
-        ? normalizeSelectArgValue(arg, value)
-        : value;
-    if (normalized !== undefined) args[arg.key] = normalized;
-  }
-
-  return args;
-}
-
-export async function assertIntegrationActionsConnected(
-  actions: readonly { type: ActionType; integrationName?: string | null }[],
-  emailAccountId: string,
-) {
-  const integrationNames = [
-    ...new Set(
-      actions
-        .filter((action) => action.type === ActionType.INTEGRATION)
-        .map(
-          (action) =>
-            action.integrationName ?? getOnlyIntegrationToolSpec()?.integration,
-        )
-        .filter((name): name is string => !!name),
-    ),
-  ];
-
-  if (!integrationNames.length) return;
-
-  const connections = await prisma.mcpConnection.findMany({
-    where: {
-      emailAccountId,
-      isActive: true,
-      integration: { name: { in: integrationNames } },
-    },
-    select: { integration: { select: { name: true } } },
-  });
-  const connectedNames = new Set(
-    connections.map((connection) => connection.integration.name),
-  );
-
-  for (const name of integrationNames) {
-    if (connectedNames.has(name)) continue;
-
-    const displayName = findIntegration(name)?.displayName ?? name;
-    throw new SafeError(
-      `${displayName} isn't connected. Connect it to use this action.`,
-    );
-  }
-}
-
-async function assertIntegrationActionsEnabled(
-  actions: readonly { type: ActionType }[],
-  emailAccountId: string,
-) {
-  if (!actions.some((action) => action.type === ActionType.INTEGRATION)) return;
-
-  if (!(await isIntegrationActionEnabledForEmailAccountId(emailAccountId))) {
-    throw new SafeError("Integration actions are not enabled for this user.");
-  }
 }
 
 async function assertMessagingChannelsBelongToEmailAccount(

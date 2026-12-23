@@ -145,7 +145,12 @@ describe("getRuleActionTypeOptions", () => {
       disabledOptions.some((option) => option.value === ActionType.INTEGRATION),
     ).toBe(false);
     expect(
-      enabledOptions.some((option) => option.value === ActionType.INTEGRATION),
-    ).toBe(true);
+      enabledOptions
+        .filter((option) => option.value === ActionType.INTEGRATION)
+        .map(({ label, integrationName }) => ({ label, integrationName })),
+    ).toEqual([
+      { label: "Add Todoist task", integrationName: "todoist" },
+      { label: "Create Linear issue", integrationName: "linear" },
+    ]);
   });
 });

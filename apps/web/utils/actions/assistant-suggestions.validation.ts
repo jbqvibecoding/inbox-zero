@@ -10,6 +10,7 @@ export const dismissAssistantSuggestionBody = z.discriminatedUnion("type", [
     type: z.literal("stop-asking"),
     ruleId: z.string().min(1),
     actionType: z.nativeEnum(ActionType),
+    integrationName: z.string().nullish(),
   }),
   z.object({ type: z.literal("follow-up-reminders") }),
   z.object({ type: z.literal("rarely-read-senders") }),

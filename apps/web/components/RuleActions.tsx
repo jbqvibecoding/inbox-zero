@@ -10,6 +10,7 @@ import {
   getActionIcon,
   getVisibleActions,
 } from "@/utils/action-display";
+import { getIntegrationActionDetails } from "@/utils/mcp/tool-specs";
 
 export function RuleActions({
   actions,
@@ -29,6 +30,9 @@ export function RuleActions({
     cc?: string | null;
     bcc?: string | null;
     url?: string | null;
+    integrationName?: string | null;
+    integrationToolName?: string | null;
+    integrationArgs?: unknown;
     approvalStatus?: ActionApprovalStatus | null;
     executionStatus?: ExecutedActionStatus | null;
   }[];
@@ -41,12 +45,13 @@ export function RuleActions({
       {getVisibleActions(actions).map((action) => {
         const Icon = getActionIcon(action.type);
         const fields = [
-          { key: "to", value: action.to },
-          { key: "cc", value: action.cc },
-          { key: "bcc", value: action.bcc },
-          { key: "subject", value: action.subject },
-          { key: "content", value: action.content },
-          { key: "url", value: action.url },
+          { label: "To", value: action.to },
+          { label: "Cc", value: action.cc },
+          { label: "Bcc", value: action.bcc },
+          { label: "Subject", value: action.subject },
+          { label: "Content", value: action.content },
+          { label: "Url", value: action.url },
+          ...getIntegrationActionDetails(action),
         ].filter((field) => field.value);
         const approvalBadge = action.approvalStatus
           ? getApprovalBadge(action.approvalStatus, action.executionStatus)
@@ -70,10 +75,10 @@ export function RuleActions({
               <div className="ml-1 space-y-0.5 text-sm text-muted-foreground">
                 {fields.map((field) => (
                   <div
-                    key={field.key}
+                    key={field.label}
                     className="whitespace-pre-wrap break-all"
                   >
-                    <span className="font-medium capitalize">{field.key}:</span>{" "}
+                    <span className="font-medium">{field.label}:</span>{" "}
                     {field.value}
                   </div>
                 ))}

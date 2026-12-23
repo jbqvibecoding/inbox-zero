@@ -414,9 +414,13 @@ const ACTION_FAILURE_MESSAGES: Partial<
     codes: {
       INTEGRATION_NOT_CONNECTED:
         "The integration isn't connected. Connect it on the Integrations page.",
+      INTEGRATION_READ_ONLY:
+        "The integration only allows lookups. Allow changes on the Integrations page.",
       MISSING_INTEGRATION_ARGS:
         "The integration action could not run because a required field was empty.",
       INTEGRATION_CALL_FAILED: "The integration action could not be completed.",
+      INTEGRATION_NO_RESPONSE:
+        "The app didn't respond, so the action may have gone through. Check there before trying again.",
     },
   },
 };

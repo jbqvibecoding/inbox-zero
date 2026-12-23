@@ -29,9 +29,12 @@ export const GET = withEmailAccount(
 
     await assertIntegrationsTierAccess({ userId, logger });
 
+    const wantsWriteAccess =
+      request.nextUrl.searchParams.get("access") === "write";
     const integrationConfig = await resolveMcpIntegration({
       name: integration,
       emailAccountId,
+      canWrite: wantsWriteAccess || undefined,
     });
 
     if (!integrationConfig) {
@@ -86,6 +89,7 @@ export const GET = withEmailAccount(
         userId,
         emailAccountId,
         type: getMcpOAuthStateType(integration),
+        canWrite: integrationConfig.canWrite,
       });
 
       const { url, codeVerifier } = await generateOAuthUrl({

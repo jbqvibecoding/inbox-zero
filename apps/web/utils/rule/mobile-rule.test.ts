@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ActionType, LogicalOperator } from "@/generated/prisma/enums";
 import { createRuleBody } from "@/utils/actions/rule.validation";
+import { createRuleSchema } from "@/utils/ai/rule/create-rule-schema";
 import { toCreateRuleBodyFromAiRule } from "@/utils/rule/mobile-rule";
 
 describe("toCreateRuleBodyFromAiRule", () => {
@@ -102,6 +103,33 @@ describe("toCreateRuleBodyFromAiRule", () => {
     expect(body.actions[0]).toMatchObject({
       requireApproval: true,
       delayInMinutes: null,
+    });
+    expect(createRuleBody.safeParse(body).success).toBe(true);
+  });
+
+  it("keeps the app and the fields of an integration action", () => {
+    const body = toCreateRuleBodyFromAiRule(
+      createRuleSchema("google", true).parse({
+        name: "Bugs",
+        condition: {
+          aiInstructions: "Bug reports",
+          conditionalOperator: null,
+          static: null,
+        },
+        actions: [
+          {
+            type: ActionType.INTEGRATION,
+            integration: "linear",
+            fields: { team: "Engineering" },
+          },
+        ],
+      }),
+    );
+
+    expect(body.actions[0]).toMatchObject({
+      integrationName: "linear",
+      integrationToolName: "save_issue",
+      integrationArgs: { team: "Engineering" },
     });
     expect(createRuleBody.safeParse(body).success).toBe(true);
   });

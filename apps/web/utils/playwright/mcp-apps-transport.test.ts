@@ -6,7 +6,13 @@ import { MCP_INTEGRATIONS } from "../mcp/integrations";
 
 const execFileAsync = promisify(execFile);
 
-test("production fetch reaches the Todoist emulator with its MCP body and token intact", async () => {
+test.each([
+  { app: "todoist", serverUrl: MCP_INTEGRATIONS.todoist.serverUrl },
+  { app: "linear", serverUrl: MCP_INTEGRATIONS.linear.writeAccess?.serverUrl },
+])("production fetch reaches the $app emulator with its MCP body and token intact", async ({
+  app,
+  serverUrl,
+}) => {
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += chunk;
@@ -31,10 +37,10 @@ test("production fetch reaches the Todoist emulator with its MCP body and token 
         "--import",
         "tsx",
         "--import",
-        "./__tests__/playwright/todoist-transport.ts",
+        "./__tests__/playwright/mcp-apps-transport.ts",
         "--input-type=module",
         "--eval",
-        `const response = await fetch(${JSON.stringify(MCP_INTEGRATIONS.todoist.serverUrl)}, {
+        `const response = await fetch(${JSON.stringify(serverUrl)}, {
           method: "POST",
           headers: { authorization: "Bearer emulator-token", "content-type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
@@ -47,14 +53,14 @@ test("production fetch reaches the Todoist emulator with its MCP body and token 
         env: {
           ...process.env,
           NODE_ENV: "production",
-          PLAYWRIGHT_TODOIST_BASE_URL: origin,
+          PLAYWRIGHT_MCP_APPS_BASE_URL: origin,
         },
         timeout: 10_000,
       },
     );
     expect(JSON.parse(stdout)).toMatchObject({
       mcp: {
-        path: "/mcp",
+        path: `/${app}/mcp`,
         method: "POST",
         authorization: "Bearer emulator-token",
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
@@ -69,7 +75,7 @@ test("production fetch reaches the Todoist emulator with its MCP body and token 
   }
 });
 
-test("refuses a non-local Todoist emulator destination", async () => {
+test("refuses a non-local emulator destination", async () => {
   await expect(
     execFileAsync(
       process.execPath,
@@ -77,14 +83,14 @@ test("refuses a non-local Todoist emulator destination", async () => {
         "--import",
         "tsx",
         "--import",
-        "./__tests__/playwright/todoist-transport.ts",
+        "./__tests__/playwright/mcp-apps-transport.ts",
         "--eval",
         "",
       ],
       {
         env: {
           ...process.env,
-          PLAYWRIGHT_TODOIST_BASE_URL: "https://example.com",
+          PLAYWRIGHT_MCP_APPS_BASE_URL: "https://example.com",
         },
         timeout: 10_000,
       },

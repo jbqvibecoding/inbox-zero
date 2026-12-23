@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { withEmailAccount } from "@/utils/middleware";
 import { SafeError } from "@/utils/error";
-import { callMcpTool } from "@/utils/mcp/call-tool";
+import { getRemoteSelectOptions } from "@/utils/mcp/arg-options";
 import { findIntegration } from "@/utils/mcp/integrations";
 import { getRemoteSelectArg } from "@/utils/mcp/tool-specs";
 
@@ -47,12 +47,11 @@ async function getData({
     throw new SafeError("Unknown integration argument");
   }
 
-  const content = await callMcpTool({
+  const options = await getRemoteSelectOptions({
     emailAccountId,
     integration,
-    toolName: remoteSelect.control.optionsTool,
-    args: {},
+    control: remoteSelect.control,
   });
 
-  return { options: remoteSelect.control.parseOptions(content) };
+  return { options };
 }

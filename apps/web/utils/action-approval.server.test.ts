@@ -239,11 +239,13 @@ describe("getStopAskingSuggestions", () => {
     prisma.action.findMany.mockResolvedValue([
       {
         type: ActionType.FORWARD,
+        integrationName: null,
         updatedAt: ruleSaved,
         rule: { id: "rule-1", name: "Receipts" },
       },
       {
         type: ActionType.FORWARD,
+        integrationName: null,
         updatedAt: actionAddedLater,
         rule: { id: "rule-1", name: "Receipts" },
       },
@@ -267,6 +269,7 @@ describe("getStopAskingSuggestions", () => {
         ruleId: "rule-1",
         ruleName: "Receipts",
         actionType: ActionType.FORWARD,
+        integrationName: null,
       },
     ]);
     expect(prisma.executedAction.findMany).toHaveBeenCalledWith(
@@ -309,6 +312,40 @@ describe("getStopAskingSuggestions", () => {
         }),
       }),
     );
+  });
+
+  it("counts each app in a rule on its own", async () => {
+    prisma.action.findMany.mockResolvedValue(
+      ["todoist", "linear"].map((integrationName) => ({
+        type: ActionType.INTEGRATION,
+        integrationName,
+        updatedAt: ruleSaved,
+        rule: { id: "rule-1", name: "Bugs" },
+      })) as never,
+    );
+    prisma.executedAction.findMany.mockImplementation(((args: {
+      where: { integrationName: string };
+    }) =>
+      Promise.resolve(
+        args.where.integrationName === "linear"
+          ? decisions(
+              new Array(STOP_ASKING_STREAK).fill(ActionApprovalStatus.APPROVED),
+            )
+          : [],
+      )) as never);
+
+    const suggestions = await getStopAskingSuggestions({
+      emailAccountId: emailAccount.id,
+    });
+
+    expect(suggestions).toEqual([
+      {
+        ruleId: "rule-1",
+        ruleName: "Bugs",
+        actionType: ActionType.INTEGRATION,
+        integrationName: "linear",
+      },
+    ]);
   });
 
   it("does not suggest it when a recent request was rejected", async () => {

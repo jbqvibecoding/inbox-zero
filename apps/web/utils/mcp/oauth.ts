@@ -147,6 +147,7 @@ export async function handleOAuthCallback({
       refreshToken: tokens.refresh_token || null,
       expiresAt,
       isActive: true,
+      canWrite: integration.canWrite,
     },
     create: {
       name: integration.name,
@@ -156,6 +157,7 @@ export async function handleOAuthCallback({
       refreshToken: tokens.refresh_token || null,
       expiresAt,
       isActive: true,
+      canWrite: integration.canWrite,
     },
   });
 
@@ -319,7 +321,7 @@ async function refreshOAuthTokens({
       if (error instanceof InvalidClientError) {
         // The registered OAuth client itself was rejected - clear it so the
         // next connect attempt re-registers instead of reusing the bad client
-        await clearRegisteredClient(integration.name);
+        await clearRegisteredClient(integration.oauthClientName);
       }
       throw new Error(
         `The ${integration.displayName} connection is no longer authorized. Please reconnect.`,
@@ -364,7 +366,7 @@ async function discoverMetadata(
 
   // Check cache first
   const stored = await prisma.mcpIntegration.findUnique({
-    where: { name },
+    where: { name: integration.oauthClientName },
     select: {
       oauthClientId: true,
       registeredAuthorizationUrl: true,
@@ -495,7 +497,7 @@ async function getOAuthClient(
 
   // Check if we have dynamically registered credentials in DB
   const stored = await prisma.mcpIntegration.findUnique({
-    where: { name },
+    where: { name: integration.oauthClientName },
     select: {
       oauthClientId: true,
       oauthClientSecret: true,
@@ -577,19 +579,18 @@ async function upsertMcpIntegration(
     oauthClientSecret?: string | null;
   },
 ) {
+  const name = integration.oauthClientName;
+
   // A custom server row is created by its owner; if it was removed mid-flow,
   // caching metadata must not resurrect it as an ownerless row
   if (integration.isCustom) {
-    return prisma.mcpIntegration.updateMany({
-      where: { name: integration.name },
-      data,
-    });
+    return prisma.mcpIntegration.updateMany({ where: { name }, data });
   }
 
   return prisma.mcpIntegration.upsert({
-    where: { name: integration.name },
+    where: { name },
     update: data,
-    create: { name: integration.name, ...data },
+    create: { name, ...data },
   });
 }
 
@@ -680,12 +681,12 @@ async function deactivateConnection({
   }
 }
 
-async function clearRegisteredClient(integration: string) {
+async function clearRegisteredClient(oauthClientName: string) {
   try {
     // Also clear the cached discovery metadata: the cached variant omits the
     // registration endpoint, which fresh dynamic registration needs
     await prisma.mcpIntegration.update({
-      where: { name: integration },
+      where: { name: oauthClientName },
       data: {
         oauthClientId: null,
         oauthClientSecret: null,
@@ -697,7 +698,7 @@ async function clearRegisteredClient(integration: string) {
   } catch (error) {
     logger.error("Failed to clear registered OAuth client", {
       error,
-      integration,
+      oauthClientName,
     });
   }
 }

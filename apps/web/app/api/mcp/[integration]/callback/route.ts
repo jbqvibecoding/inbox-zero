@@ -73,6 +73,7 @@ export const GET = withError("mcp/callback", async (request, { params }) => {
     userId: string;
     emailAccountId: string;
     type: string;
+    canWrite?: boolean;
   }>({
     receivedState,
     storedState,
@@ -148,6 +149,8 @@ export const GET = withError("mcp/callback", async (request, { params }) => {
   const integrationConfig = await resolveMcpIntegration({
     name: integration,
     emailAccountId,
+    // The code belongs to the OAuth client the flow started with
+    canWrite: decodedState.canWrite,
   });
 
   if (!integrationConfig) {

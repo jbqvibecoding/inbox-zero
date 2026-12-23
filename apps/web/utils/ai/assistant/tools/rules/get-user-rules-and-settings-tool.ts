@@ -1,6 +1,5 @@
 import { type InferUITool, tool } from "ai";
 import type { Logger } from "@/utils/logger";
-import type { ActionType, LogicalOperator } from "@/generated/prisma/enums";
 import {
   buildRuleReadState,
   getVisibleRulesFromSnapshot,
@@ -13,37 +12,7 @@ type GetUserRulesAndSettingsOutput =
   | {
       personalInstructions: string;
       ruleNotificationDestinations: Array<{ provider: string }>;
-      rules:
-        | Array<{
-            name: string;
-            conditions: {
-              aiInstructions: string | null;
-              static?: Partial<{
-                from: string | null;
-                to: string | null;
-                subject: string | null;
-              }>;
-              conditionalOperator?: LogicalOperator;
-            };
-            actions: Array<{
-              type: ActionType;
-              fields: Partial<{
-                label: string | null;
-                content: string | null;
-                to: string | null;
-                cc: string | null;
-                bcc: string | null;
-                subject: string | null;
-                webhookUrl: string | null;
-                folderName: string | null;
-              }>;
-              delayInMinutes?: number | null;
-              requireApproval?: true;
-            }>;
-            enabled: boolean;
-            runOnThreads: boolean;
-          }>
-        | undefined;
+      rules: ReturnType<typeof getVisibleRulesFromSnapshot>;
     }
   | {
       error: string;

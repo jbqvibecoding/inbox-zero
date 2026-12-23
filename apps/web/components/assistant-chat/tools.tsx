@@ -59,7 +59,11 @@ import { useDialogState } from "@/hooks/useDialogState";
 import { Switch } from "@/components/ui/switch";
 import { Badge, type Color } from "@/components/Badge";
 import { getActionDisplay, getActionIcon } from "@/utils/action-display";
-import { canActionRequireApproval } from "@/utils/action-approval";
+import { getIntegrationActionDetails } from "@/utils/mcp/tool-specs";
+import {
+  canActionRequireApproval,
+  inheritApprovalSettings,
+} from "@/utils/action-approval";
 import { getActionColor } from "@/components/PlanBadge";
 import type { ActionType } from "@/generated/prisma/enums";
 import { formatShortDate } from "@/utils/date";
@@ -863,13 +867,7 @@ export function CreatedRuleToolCard({
 }) {
   const conditionText = buildConditionText(args.condition);
   const isCreated = status ? status === "created" : Boolean(ruleId);
-  const actions = askFirst
-    ? args.actions.map((action) =>
-        canActionRequireApproval(action.type)
-          ? { ...action, requireApproval: true }
-          : action,
-      )
-    : args.actions;
+  const actions = getNewRuleActions(args.actions, { askFirst });
 
   return (
     <RuleSummaryCard
@@ -1292,7 +1290,7 @@ function PendingCreateRuleCardContent({
   }
 
   // Offer Ask me first when an action that could wait for approval wouldn't.
-  const canAskFirst = args.actions.some(
+  const canAskFirst = getNewRuleActions(args.actions).some(
     (action) =>
       canActionRequireApproval(action.type) && !action.requireApproval,
   );
@@ -2428,39 +2426,71 @@ function ActionBadgeList({
 }: {
   actions: Array<{
     type: string;
+    integration?: string | null;
     fields?: RuleActionFields | null;
     requireApproval?: boolean | null;
   }>;
 }) {
+  const details = actions.flatMap((action) =>
+    getIntegrationActionDetails({
+      integrationName: action?.integration,
+      integrationArgs: action?.fields,
+    }),
+  );
+
   return (
-    <div className="flex flex-wrap gap-1.5">
-      {actions.map((action, i) => {
-        if (!action) return null;
-        const Icon = getActionIcon(action.type as ActionType);
-        return (
-          <Badge
-            key={i}
-            color={getActionColor(action.type as ActionType)}
-            className="w-fit shrink-0"
-          >
-            <Icon className="mr-1.5 size-3" />
-            {getActionDisplay(
-              {
-                type: action.type as ActionType,
-                label: action.fields?.label,
-                to: action.fields?.to,
-                content: action.fields?.content,
-              },
-              "",
-              [],
-            )}
-            {action.requireApproval && (
-              <span className="ml-1 opacity-80">· Ask me first</span>
-            )}
-          </Badge>
-        );
-      })}
+    <div className="space-y-1.5">
+      <div className="flex flex-wrap gap-1.5">
+        {actions.map((action, i) => {
+          if (!action) return null;
+          const Icon = getActionIcon(action.type as ActionType);
+          return (
+            <Badge
+              key={i}
+              color={getActionColor(action.type as ActionType)}
+              className="w-fit shrink-0"
+            >
+              <Icon className="mr-1.5 size-3" />
+              {getActionDisplay(
+                {
+                  type: action.type as ActionType,
+                  label: action.fields?.label,
+                  to: action.fields?.to,
+                  content: action.fields?.content,
+                  integrationName: action.integration,
+                  integrationArgs: action.fields,
+                },
+                "",
+                [],
+              )}
+              {action.requireApproval && (
+                <span className="ml-1 opacity-80">· Ask me first</span>
+              )}
+            </Badge>
+          );
+        })}
+      </div>
+      {details.map((detail, i) => (
+        <p key={i} className="break-words text-muted-foreground text-xs">
+          {detail.label}: {detail.value}
+        </p>
+      ))}
     </div>
+  );
+}
+
+// The approval setting each action gets when the rule is created
+function getNewRuleActions(
+  actions: CreateRuleTool["input"]["actions"],
+  { askFirst = false }: { askFirst?: boolean } = {},
+) {
+  return inheritApprovalSettings(
+    actions.map((action) => ({
+      ...action,
+      integrationName: action.integration,
+      requireApproval: askFirst || action.requireApproval,
+    })),
+    [],
   );
 }
 

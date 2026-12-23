@@ -26,7 +26,7 @@ import { captureException, getErrorMessage } from "@/utils/error";
 import { env } from "@/env";
 import { ensureEmailSendingEnabled } from "@/utils/mail";
 import { isDeleteEmailActionEnabled } from "@/utils/delete-email-action";
-import { callMcpTool } from "@/utils/mcp/call-tool";
+import { callMcpTool, McpToolOutcomeUnknownError } from "@/utils/mcp/call-tool";
 import { findIntegration } from "@/utils/mcp/integrations";
 import { getIntegrationToolSpec } from "@/utils/mcp/tool-specs";
 import { resolveActionAttachments } from "@/utils/ai/action-attachments";
@@ -624,11 +624,8 @@ const integration: ActionFunction<{
   }
 
   const integrationConfig = findIntegration(integrationName);
-  const ruleActionWriteTools = integrationConfig?.ruleActionWriteTools ?? [];
-  if (
-    !integrationConfig ||
-    !ruleActionWriteTools.includes(integrationToolName)
-  ) {
+  const spec = getIntegrationToolSpec(integrationName, integrationToolName);
+  if (!integrationConfig || !spec) {
     return {
       success: false,
       errorCode: "UNSUPPORTED_INTEGRATION_TOOL",
@@ -642,7 +639,7 @@ const integration: ActionFunction<{
       isActive: true,
       integration: { name: integrationName },
     },
-    select: { id: true },
+    select: { canWrite: true },
   });
   if (!connection) {
     return {
@@ -651,13 +648,11 @@ const integration: ActionFunction<{
       errorMessage: `${integrationConfig.displayName} is not connected. Connect it on the Integrations page.`,
     };
   }
-
-  const spec = getIntegrationToolSpec(integrationName, integrationToolName);
-  if (!spec) {
+  if (integrationConfig.writeAccess && !connection.canWrite) {
     return {
       success: false,
-      errorCode: "UNSUPPORTED_INTEGRATION_TOOL",
-      errorMessage: `Unsupported integration tool: ${integrationName}/${integrationToolName}`,
+      errorCode: "INTEGRATION_READ_ONLY",
+      errorMessage: `${integrationConfig.displayName} doesn't allow changes yet. Allow them on the Integrations page.`,
     };
   }
 
@@ -691,7 +686,10 @@ const integration: ActionFunction<{
     });
     return {
       success: false,
-      errorCode: "INTEGRATION_CALL_FAILED",
+      errorCode:
+        error instanceof McpToolOutcomeUnknownError
+          ? "INTEGRATION_NO_RESPONSE"
+          : "INTEGRATION_CALL_FAILED",
       errorMessage:
         getErrorMessage(error) ?? "The integration tool call failed",
     };

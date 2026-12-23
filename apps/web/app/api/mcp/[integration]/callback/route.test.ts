@@ -198,6 +198,23 @@ describe("mcp callback route", () => {
     );
   });
 
+  it("finishes with the access the user was asked for", async () => {
+    const state = generateSignedOAuthState({
+      userId: "user-123",
+      emailAccountId: "email-account-123",
+      type: "notion-mcp",
+      canWrite: true,
+    });
+
+    await GET(createRequest({ queryState: state, cookieState: state }), params);
+
+    expect(mockResolveMcpIntegration).toHaveBeenCalledWith({
+      name: "notion",
+      emailAccountId: "email-account-123",
+      canWrite: true,
+    });
+  });
+
   it("reports a tool sync failure without reporting the integration as connected", async () => {
     const state = generateSignedOAuthState({
       userId: "user-123",

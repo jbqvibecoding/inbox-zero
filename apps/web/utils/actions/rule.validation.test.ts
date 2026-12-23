@@ -493,6 +493,29 @@ describe("INTEGRATION action validation", () => {
     expect(result.success).toBe(true);
   });
 
+  it("asks for the team of a Linear issue, which the AI can't fill in", () => {
+    const parse = (integrationArgs: Record<string, string>) =>
+      createRuleBody.safeParse({
+        ...validRule,
+        actions: [
+          {
+            type: ActionType.INTEGRATION,
+            integrationName: "linear",
+            integrationToolName: "save_issue",
+            integrationArgs,
+          },
+        ],
+      });
+
+    expect(parse({ team: "team-1", teamName: "Engineering" }).success).toBe(
+      true,
+    );
+    expect(parse({}).error?.issues[0]).toMatchObject({
+      path: ["actions", 0, "integrationArgs", "team"],
+      message: "Please enter a value for team",
+    });
+  });
+
   it("rejects unknown argument keys", () => {
     const result = createRuleBody.safeParse({
       ...validRule,

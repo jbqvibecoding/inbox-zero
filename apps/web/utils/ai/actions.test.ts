@@ -18,7 +18,7 @@ import { handlePreviousDraftDeletion } from "@/utils/ai/choose-rule/draft-manage
 import { sendColdEmailNotification } from "@/utils/cold-email/send-notification";
 import type { ParsedMessage } from "@/utils/types";
 import prisma from "@/utils/prisma";
-import { callMcpTool } from "@/utils/mcp/call-tool";
+import { callMcpTool, McpToolOutcomeUnknownError } from "@/utils/mcp/call-tool";
 import { createTestLogger } from "@/__tests__/helpers";
 
 const { mockEnv, mockIsIntegrationActionEnabledForUserId } = vi.hoisted(() => ({
@@ -46,6 +46,7 @@ vi.mock("@/env", () => ({
 
 vi.mock("@/utils/mcp/call-tool", () => ({
   callMcpTool: vi.fn().mockResolvedValue([]),
+  McpToolOutcomeUnknownError: class extends Error {},
 }));
 
 vi.mock("@/utils/integration-action.server", () => ({
@@ -1151,6 +1152,67 @@ describe("runActionFunction", () => {
         success: false,
         errorCode: "INTEGRATION_CALL_FAILED",
         errorMessage: expect.stringContaining("server unavailable"),
+      });
+    });
+
+    it("tells a call that got no answer from one that failed", async () => {
+      vi.mocked(callMcpTool).mockRejectedValue(
+        new McpToolOutcomeUnknownError("Failed to call todoist tool add-tasks"),
+      );
+
+      const result = await runIntegration(integrationAction);
+
+      expect(result).toMatchObject({
+        success: false,
+        errorCode: "INTEGRATION_NO_RESPONSE",
+      });
+    });
+
+    describe("Linear", () => {
+      const linearAction = {
+        ...integrationAction,
+        integrationName: "linear",
+        integrationToolName: "save_issue",
+        integrationArgs: {
+          team: "team-1",
+          teamName: "Engineering",
+          title: "Send the lease packet",
+          description: "The landlord needs it by Friday.",
+        },
+      };
+
+      it("creates an issue in the chosen team", async () => {
+        vi.mocked(prisma.mcpConnection.findFirst).mockResolvedValue({
+          canWrite: true,
+        } as never);
+
+        const result = await runIntegration(linearAction);
+
+        expect(result).toEqual({ success: true });
+        expect(callMcpTool).toHaveBeenCalledWith({
+          emailAccountId: "account-1",
+          integration: "linear",
+          toolName: "save_issue",
+          args: {
+            title: "Send the lease packet",
+            team: "team-1",
+            description: "The landlord needs it by Friday.",
+          },
+        });
+      });
+
+      it("doesn't call Linear before the user allowed changes", async () => {
+        vi.mocked(prisma.mcpConnection.findFirst).mockResolvedValue({
+          canWrite: false,
+        } as never);
+
+        const result = await runIntegration(linearAction);
+
+        expect(callMcpTool).not.toHaveBeenCalled();
+        expect(result).toMatchObject({
+          success: false,
+          errorCode: "INTEGRATION_READ_ONLY",
+        });
       });
     });
   });

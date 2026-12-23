@@ -1,6 +1,7 @@
 import { type InferUITool, tool } from "ai";
 import type { Logger } from "@/utils/logger";
 import { createRuleSchema } from "@/utils/ai/rule/create-rule-schema";
+import { resolveIntegrationActions } from "@/utils/rule/integration-actions";
 import { actionsNeedChatRiskConfirmation, createRule } from "@/utils/rule/rule";
 import {
   findSenderOnlyOverlapConflict,
@@ -57,10 +58,20 @@ export const createRuleTool = ({
           };
         }
 
-        const resultPayload = buildCreateRuleSchemaFromChatToolInput(
+        const ruleInput = buildCreateRuleSchemaFromChatToolInput(
           { name, condition, actions },
           provider,
         );
+        // Before the user confirms, so they don't confirm a rule that can't be
+        // created, for example because the Linear team doesn't exist
+        const resultPayload = {
+          ...ruleInput,
+          actions: await resolveIntegrationActions({
+            actions: ruleInput.actions,
+            emailAccountId,
+            logger,
+          }),
+        };
 
         const { needsConfirmation, riskMessages } =
           actionsNeedChatRiskConfirmation(resultPayload);

@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { useAction } from "next-safe-action/hooks";
+import type { ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ActionType } from "@/generated/prisma/enums";
 import { useDialogState } from "@/hooks/useDialogState";
@@ -81,7 +82,7 @@ describe("PendingCreateRuleToolCard", () => {
   });
 
   it("creates the rule with Ask me first when the user chooses it", async () => {
-    renderCard({ requireApproval: null });
+    renderCard(forwardAction({ requireApproval: null }));
 
     expect(
       screen.queryByRole("button", { name: "Create & enable rule" }),
@@ -105,7 +106,7 @@ describe("PendingCreateRuleToolCard", () => {
   });
 
   it("keeps a single create button when every action already asks first", () => {
-    renderCard({ requireApproval: true });
+    renderCard(forwardAction({ requireApproval: true }));
 
     expect(
       screen.getByRole("button", { name: "Create & enable rule" }),
@@ -114,9 +115,39 @@ describe("PendingCreateRuleToolCard", () => {
       screen.queryByRole("button", { name: "Create with Ask me first" }),
     ).toBeNull();
   });
+
+  it("shows what a Linear action will do and that it asks first by default", () => {
+    renderCard({
+      type: ActionType.INTEGRATION,
+      integration: "linear",
+      fields: { team: "Engineering" },
+      requireApproval: null,
+    } as CardAction);
+
+    expect(screen.getByText("Create Linear issue")).toBeTruthy();
+    expect(screen.getByText("Team: Engineering")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Create with Ask me first" }),
+    ).toBeNull();
+  });
 });
 
-function renderCard({ requireApproval }: { requireApproval: boolean | null }) {
+type CardProps = ComponentProps<typeof PendingCreateRuleToolCard>;
+type CardAction = CardProps["args"]["actions"][number];
+
+function forwardAction({
+  requireApproval,
+}: {
+  requireApproval: boolean | null;
+}): CardAction {
+  return {
+    type: ActionType.FORWARD,
+    fields: { to: "{{the address the email asks to forward to}}" },
+    requireApproval,
+  };
+}
+
+function renderCard(action: CardAction) {
   return render(
     <PendingCreateRuleToolCard
       args={{
@@ -126,13 +157,7 @@ function renderCard({ requireApproval }: { requireApproval: boolean | null }) {
           static: null,
           conditionalOperator: null,
         },
-        actions: [
-          {
-            type: ActionType.FORWARD,
-            fields: { to: "{{the address the email asks to forward to}}" },
-            requireApproval,
-          },
-        ],
+        actions: [action],
       }}
       output={{
         success: true,

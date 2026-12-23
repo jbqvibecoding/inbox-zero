@@ -277,15 +277,7 @@ export async function seedApprovalStreak(emailAccountId: string) {
 export async function seedPendingApprovals(emailAccountId: string) {
   await seedApprovalRule(emailAccountId);
   await withClient(async (client) => {
-    await client.query(
-      `INSERT INTO "ExecutedRule"
-         (id, "threadId", "messageId", status, automated, reason, "ruleId",
-          "emailAccountId", "createdAt", "updatedAt")
-       VALUES ($1, 'thr_playwright_1', 'msg_playwright_1', 'APPLIED', true,
-               'The message is a vendor invoice.', $2, $3,
-               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      [APPROVAL_EXECUTED_RULE_ID, APPROVAL_RULE_ID, emailAccountId],
-    );
+    await insertApprovalExecution(client, emailAccountId);
     await client.query(
       `INSERT INTO "ExecutedAction"
          (id, type, "to", url, "approvalStatus", "executedRuleId",
@@ -299,6 +291,31 @@ export async function seedPendingApprovals(emailAccountId: string) {
         APPROVAL_FORWARD_TO,
         APPROVAL_WEBHOOK_ACTION_ID,
         APPROVAL_WEBHOOK_URL,
+        APPROVAL_EXECUTED_RULE_ID,
+      ],
+    );
+  });
+}
+
+export async function seedPendingLinearIssue(emailAccountId: string) {
+  await seedApprovalRule(emailAccountId);
+  await withClient(async (client) => {
+    await insertApprovalExecution(client, emailAccountId);
+    await client.query(
+      `INSERT INTO "ExecutedAction"
+         (id, type, "integrationName", "integrationToolName",
+          "integrationArgs", "approvalStatus", "executedRuleId",
+          "createdAt", "updatedAt")
+       VALUES ($1, 'INTEGRATION', 'linear', 'save_issue', $2, 'PENDING', $3,
+               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+      [
+        `${APPROVAL_EXECUTED_RULE_ID}-linear`,
+        {
+          team: "9cfb482a-81e3-4154-b5b9-2c805e70a02d",
+          teamName: "Engineering",
+          title: "Fix the login page",
+          description: "Two customers can't sign in since this morning.",
+        },
         APPROVAL_EXECUTED_RULE_ID,
       ],
     );
@@ -703,6 +720,18 @@ async function deleteAutomationHistory(client: Client) {
     [HISTORY_EXECUTED_RULE_ID, HISTORY_RULE_ID],
   );
   await client.query(`DELETE FROM "Rule" WHERE id = $1`, [HISTORY_RULE_ID]);
+}
+
+async function insertApprovalExecution(client: Client, emailAccountId: string) {
+  await client.query(
+    `INSERT INTO "ExecutedRule"
+       (id, "threadId", "messageId", status, automated, reason, "ruleId",
+        "emailAccountId", "createdAt", "updatedAt")
+     VALUES ($1, 'thr_playwright_1', 'msg_playwright_1', 'APPLIED', true,
+             'The message is a vendor invoice.', $2, $3,
+             CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
+    [APPROVAL_EXECUTED_RULE_ID, APPROVAL_RULE_ID, emailAccountId],
+  );
 }
 
 async function deleteApprovals(client: Client) {

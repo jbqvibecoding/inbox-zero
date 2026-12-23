@@ -38,8 +38,8 @@ import {
   setRuleEnabled,
   type RuleActionCreateData,
   addActionOwnershipToInput,
-  assertIntegrationActionsConnected,
 } from "@/utils/rule/rule";
+import { assertIntegrationActionsConnected } from "@/utils/rule/integration-actions";
 import { SafeError } from "@/utils/error";
 import {
   getRuleConfig,
@@ -641,6 +641,9 @@ export const copyRulesFromAccountAction = actionClientUser
           folderId: null, // Clear the ID - it's account-specific
           delayInMinutes: action.delayInMinutes,
           requireApproval: action.requireApproval,
+          integrationName: action.integrationName,
+          integrationToolName: action.integrationToolName,
+          integrationArgs: action.integrationArgs ?? undefined,
         }));
 
         if (existingRuleId) {

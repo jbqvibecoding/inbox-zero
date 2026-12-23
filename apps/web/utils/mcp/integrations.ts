@@ -10,7 +10,15 @@ type McpIntegrationConfig = {
   scopes: string[];
   skipResourceParam?: boolean; // Some OAuth servers don't support RFC 8707 resource parameter
   filterWriteTools?: boolean; // Require read-only annotations and names; new tools start disabled
-  ruleActionWriteTools?: string[];
+  // The only tools that can change data. Rule actions and meeting tasks call
+  // them, and so does the chat once the user confirms.
+  writeTools?: string[];
+  // Set when the app grants changes separately from lookups. The connection
+  // uses the read-only endpoint above until the user allows them.
+  writeAccess?: { serverUrl: string; scopes: string[] };
+  // Read tools for the chat only. Drafts and briefs don't see them, so a
+  // personal to-do list can't end up in an email.
+  chatReadTools?: string[];
 };
 
 export const MCP_INTEGRATIONS: Record<
@@ -66,6 +74,11 @@ export const MCP_INTEGRATIONS: Record<
     serverUrl: "https://mcp.linear.app/mcp/readonly",
     authType: "oauth",
     scopes: ["read"],
+    writeAccess: {
+      serverUrl: "https://mcp.linear.app/mcp",
+      scopes: ["read", "write"],
+    },
+    writeTools: ["save_issue"],
     // OAuth endpoints auto-discovered via RFC 8414/9728
   },
   attio: {
@@ -90,8 +103,13 @@ export const MCP_INTEGRATIONS: Record<
       "get-note-body",
       "list-tasks",
       "search-meetings",
-      // Write tools intentionally excluded: create-record, upsert-record,
-      // update-record, merge-records, add-record-to-list, create-note, ...
+    ],
+    writeTools: [
+      "create-note",
+      "create-task",
+      "upsert-record",
+      "update-record",
+      "add-record-to-list",
     ],
     // OAuth endpoints auto-discovered via RFC 8414/9728
   },
@@ -167,7 +185,8 @@ export const MCP_INTEGRATIONS: Record<
     authType: "oauth",
     scopes: [],
     allowedTools: [],
-    ruleActionWriteTools: ["add-tasks"],
+    chatReadTools: ["find-projects", "find-tasks", "find-tasks-by-date"],
+    writeTools: ["add-tasks"],
   },
   hubspot: {
     name: "hubspot",
@@ -349,17 +368,7 @@ export const MCP_INTEGRATIONS: Record<
 
 export type IntegrationKey = keyof typeof MCP_INTEGRATIONS;
 
-export function getIntegration(
-  name: string,
-): (typeof MCP_INTEGRATIONS)[IntegrationKey] {
-  const integration = MCP_INTEGRATIONS[name];
-  if (!integration) {
-    throw new Error(`Unknown MCP integration: ${name}`);
-  }
-  return integration;
-}
-
-// For untrusted names (URL params, stored connection names). getIntegration throws instead.
+// For untrusted names (URL params, stored connection names)
 export function findIntegration(
   name: string,
 ): (typeof MCP_INTEGRATIONS)[IntegrationKey] | undefined {

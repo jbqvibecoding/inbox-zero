@@ -34,6 +34,9 @@ const {
     executedRule: {
       findMany: vi.fn(),
     },
+    mcpConnection: {
+      findMany: vi.fn(),
+    },
     rule: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -816,6 +819,45 @@ describe("rule tools show actions that wait for approval", () => {
     expect(result.rules?.[0].actions[1]).not.toHaveProperty("requireApproval");
   });
 
+  it("tells the assistant which app an integration action uses and what it fills in", async () => {
+    mockPrisma.emailAccount.findUnique.mockResolvedValue({
+      about: null,
+      rulesRevision: 1,
+      rules: [
+        {
+          name: "Bugs",
+          instructions: "Bug reports",
+          updatedAt: new Date("2026-04-27T00:00:00.000Z"),
+          from: null,
+          to: null,
+          subject: null,
+          conditionalOperator: null,
+          enabled: true,
+          runOnThreads: true,
+          actions: [linearAction({ requireApproval: false })],
+        },
+      ],
+      messagingChannels: [],
+    });
+
+    const result = await getUserRulesAndSettingsTool({
+      email: "user@example.com",
+      emailAccountId: "email-account-id",
+      logger,
+    }).execute({});
+
+    if (!("rules" in result)) throw new Error("Expected rules");
+    expect(result.rules?.[0].actions).toEqual([
+      {
+        type: ActionType.INTEGRATION,
+        integration: "linear",
+        fields: { team: "Engineering" },
+        delayInMinutes: null,
+        requireApproval: false,
+      },
+    ]);
+  });
+
   it("turns Ask me first on when that is the only change to an action", async () => {
     mockAssistantRuleSnapshot([
       { name: "Invoices", instructions: "Invoices", from: null },
@@ -892,6 +934,78 @@ describe("rule tools show actions that wait for approval", () => {
     ]);
 
     expect(result.alreadyApplied).toBe(true);
+    expect(mockUpdateRuleActions).not.toHaveBeenCalled();
+  });
+
+  it("doesn't count a copied Linear action as a change, and tells it apart from Todoist", async () => {
+    mockAssistantRuleSnapshot([
+      { name: "Invoices", instructions: "Invoices", from: null },
+    ]);
+    mockPrisma.rule.findUnique.mockResolvedValue({
+      ...invoicesRuleWithForward({ requireApproval: false }),
+      actions: [linearAction({ requireApproval: true })],
+    });
+    mockPrisma.mcpConnection.findMany.mockResolvedValue([
+      { canWrite: false, integration: { name: "todoist" } },
+    ]);
+
+    const copied = await updateInvoicesRule([
+      {
+        type: ActionType.INTEGRATION,
+        integration: "linear",
+        fields: { team: "Engineering" },
+        delayInMinutes: null,
+      } as RuleAction,
+    ]);
+    expect(copied.alreadyApplied).toBe(true);
+    expect(mockUpdateRuleActions).not.toHaveBeenCalled();
+
+    await updateInvoicesRule([
+      {
+        type: ActionType.INTEGRATION,
+        integration: "todoist",
+        fields: {},
+        delayInMinutes: null,
+      } as RuleAction,
+    ]);
+    expect(mockUpdateRuleActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actions: [
+          expect.objectContaining({
+            integrationName: "todoist",
+            integrationToolName: "add-tasks",
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("tells the assistant why a Linear action can't be saved, before changing the rule", async () => {
+    mockAssistantRuleSnapshot([
+      { name: "Invoices", instructions: "Invoices", from: null },
+    ]);
+    mockPrisma.rule.findUnique.mockResolvedValue(
+      invoicesRuleWithForward({ requireApproval: false }),
+    );
+    mockPrisma.mcpConnection.findMany.mockResolvedValue([
+      { canWrite: false, integration: { name: "linear" } },
+    ]);
+
+    const result = await updateInvoicesRule([
+      {
+        type: ActionType.INTEGRATION,
+        integration: "linear",
+        fields: { team: "Engineering" },
+        delayInMinutes: null,
+      } as RuleAction,
+    ]);
+
+    expect(result).toMatchObject({
+      success: false,
+      error:
+        "Linear doesn't allow changes yet. Allow them on the Integrations page.",
+    });
+    expect(mockPartialUpdateRule).not.toHaveBeenCalled();
     expect(mockUpdateRuleActions).not.toHaveBeenCalled();
   });
 
@@ -994,6 +1108,17 @@ function invoicesRuleWithForward({
         requireApproval,
       },
     ],
+  };
+}
+
+function linearAction({ requireApproval }: { requireApproval: boolean }) {
+  return {
+    ...emptyActionFields(),
+    type: ActionType.INTEGRATION,
+    integrationName: "linear",
+    integrationToolName: "save_issue",
+    integrationArgs: { team: "team-1", teamName: "Engineering" },
+    requireApproval,
   };
 }
 

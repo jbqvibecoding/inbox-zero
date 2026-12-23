@@ -1,19 +1,31 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { Client } from "pg";
 import { test } from "../playwright-test";
 import { getEmailAccountId } from "../account-test-helpers";
 import {
+  allowMcpAppChanges,
+  connectMcpApp,
+  disconnectMcpApp,
+} from "../mcp-app-test-helpers";
+import { capturePlaywrightCheckpoint } from "../playwright-evidence";
+import {
+  cleanupApprovals,
   expectVisibleAfterTransientFetch,
+  getApprovalStates,
   markAutomationOnboardingViewed,
+  seedPendingLinearIssue,
 } from "./automation-tabs-test-helpers";
 
-const RULE_NAME = "Playwright Todoist rule";
-const INTEGRATION_ID = "playwright-mcp-todoist";
+const RULE_NAME = "Playwright integration rule";
 
 let emailAccountIdForCleanup: string | undefined;
 
 test.afterEach(async () => {
-  await cleanupTodoistState(emailAccountIdForCleanup);
+  await cleanupApprovals();
+  if (!emailAccountIdForCleanup) return;
+  await deleteRule(emailAccountIdForCleanup);
+  await disconnectMcpApp(emailAccountIdForCleanup, "todoist");
+  await disconnectMcpApp(emailAccountIdForCleanup, "linear");
   emailAccountIdForCleanup = undefined;
 });
 
@@ -21,9 +33,164 @@ test("configures and persists a Todoist rule action", async ({ page }) => {
   test.setTimeout(360_000);
   const emailAccountId = await getEmailAccountId(page);
   emailAccountIdForCleanup = emailAccountId;
-  await setupTodoistState(emailAccountId);
+  await deleteRule(emailAccountId);
+  await connectMcpApp(emailAccountId, "todoist");
+
+  const createDialog = await openCreateRuleDialog(page, emailAccountId);
+  await chooseAction(page, createDialog, "Add Todoist task");
+
+  const taskField = createDialog.getByPlaceholder(
+    "AI writes a short action item from the email",
+  );
+  const descriptionField = createDialog.getByPlaceholder(
+    "AI writes one line of context",
+  );
+  await expect(taskField).toBeVisible({ timeout: 60_000 });
+  await taskField.fill("Review the request");
+  await descriptionField.fill("Check the email and decide on next steps");
+
+  const projectSelect = getLabeledSelect(createDialog, "Project");
+  await projectSelect.click();
+  await page.getByRole("option", { name: "Work", exact: true }).click();
+  const dueDateSelect = getLabeledSelect(createDialog, "Due date");
+  await dueDateSelect.click();
+  await page.getByRole("option", { name: "Tomorrow", exact: true }).click();
+
+  await createDialog.getByRole("button", { name: "Create" }).click();
+  await expect
+    .poll(() => getRuleAction(emailAccountId), { timeout: 120_000 })
+    .toEqual({
+      integrationArgs: {
+        content: "Review the request",
+        description: "Check the email and decide on next steps",
+        dueString: "tomorrow",
+        projectId: "6X7rM8997g3RQmvh",
+        projectName: "Work",
+      },
+      integrationName: "todoist",
+      integrationToolName: "add-tasks",
+      requireApproval: false,
+      type: "INTEGRATION",
+    });
+
+  await page.reload();
+  const editDialog = await openEditRuleDialog(page);
+  await expect(editDialog.getByRole("combobox").first()).toContainText(
+    "Add Todoist task",
+  );
+  await expect(
+    editDialog.getByPlaceholder("AI writes a short action item from the email"),
+  ).toHaveValue("Review the request");
+  await expect(getLabeledSelect(editDialog, "Project")).toContainText("Work");
+  await expect(getLabeledSelect(editDialog, "Due date")).toContainText(
+    "Tomorrow",
+  );
+});
+
+test("creates a Linear rule action that asks first, once changes are allowed", async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(360_000);
+  const emailAccountId = await getEmailAccountId(page);
+  emailAccountIdForCleanup = emailAccountId;
+  await deleteRule(emailAccountId);
+  await connectMcpApp(emailAccountId, "linear");
+
+  const createDialog = await openCreateRuleDialog(page, emailAccountId);
+  await chooseAction(page, createDialog, "Create Linear issue");
+  await expect(
+    createDialog.getByText(
+      "Linear doesn't allow changes yet. Allow them to use this action.",
+    ),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(
+    createDialog.getByRole("button", { name: "Allow changes" }),
+  ).toBeVisible();
+  await capturePlaywrightCheckpoint(page, testInfo, "linear-rule-read-only");
+
+  // The consent screen has its own tab, so the unsaved rule is still here
+  // when the user comes back to this one
+  await allowMcpAppChanges(emailAccountId, "linear");
+  const teamSelect = getLabeledSelect(createDialog, "Team");
+  await expect(async () => {
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await expect(teamSelect).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(teamSelect).toContainText("Choose a team");
+  await expect(
+    createDialog.getByText(/waits in Rules → Approvals until you approve it/),
+  ).toBeVisible();
+
+  await createDialog.getByRole("button", { name: "Create" }).click();
+  await expect(
+    createDialog.getByText("Please enter a value for team").first(),
+  ).toBeVisible();
+  await teamSelect.scrollIntoViewIfNeeded();
+  await capturePlaywrightCheckpoint(page, testInfo, "linear-rule-no-team");
+
+  await teamSelect.click();
+  await page.getByRole("option", { name: "Engineering", exact: true }).click();
+  await expect(
+    createDialog.getByText("Please enter a value for team"),
+  ).toHaveCount(0);
+  await capturePlaywrightCheckpoint(page, testInfo, "linear-rule-ready");
+  await createDialog.getByRole("button", { name: "Create" }).click();
+  await expect
+    .poll(() => getRuleAction(emailAccountId), { timeout: 120_000 })
+    .toEqual({
+      integrationArgs: {
+        team: "9cfb482a-81e3-4154-b5b9-2c805e70a02d",
+        teamName: "Engineering",
+      },
+      integrationName: "linear",
+      integrationToolName: "save_issue",
+      requireApproval: true,
+      type: "INTEGRATION",
+    });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  const editDialog = await openEditRuleDialog(page);
+  await expect(editDialog.getByRole("combobox").first()).toContainText(
+    "Create Linear issue",
+  );
+  const savedTeam = getLabeledSelect(editDialog, "Team");
+  await expect(savedTeam).toContainText("Engineering");
+  await savedTeam.scrollIntoViewIfNeeded();
+  await capturePlaywrightCheckpoint(page, testInfo, "linear-rule-phone");
+});
+
+test("shows all of a Linear issue before creating it", async ({
+  page,
+}, testInfo) => {
+  const emailAccountId = await getEmailAccountId(page);
+  emailAccountIdForCleanup = emailAccountId;
+  await connectMcpApp(emailAccountId, "linear", { canWrite: true });
+  await seedPendingLinearIssue(emailAccountId);
   await markAutomationOnboardingViewed(page);
 
+  await page.goto(`/${emailAccountId}/automation?tab=approvals`);
+  const row = page.getByRole("row").filter({ hasText: "Create Linear issue" });
+  await expectVisibleAfterTransientFetch(page, row);
+  await expect(row).toContainText("Team: Engineering");
+  await expect(row).toContainText("Title: Fix the login page");
+  await expect(row).toContainText(
+    "Description: Two customers can't sign in since this morning.",
+  );
+  await capturePlaywrightCheckpoint(page, testInfo, "linear-approval");
+
+  await row.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect.poll(getApprovalStates, { timeout: 120_000 }).toEqual({
+    INTEGRATION: {
+      type: "INTEGRATION",
+      approvalStatus: "APPROVED",
+      executionStatus: "SUCCEEDED",
+    },
+  });
+});
+
+async function openCreateRuleDialog(page: Page, emailAccountId: string) {
+  await markAutomationOnboardingViewed(page);
   await page.goto(`/${emailAccountId}/automation`);
   await expectVisibleAfterTransientFetch(
     page,
@@ -51,64 +218,24 @@ test("configures and persists a Todoist rule action", async ({ page }) => {
       "e.g. Newsletters, regular content from publications, blogs, or services I've subscribed to",
     )
     .fill("Emails that contain a task I need to complete");
-  await createDialog.getByRole("combobox").first().click();
-  await page.getByRole("option", { name: "Add Todoist task" }).click();
-
-  const taskField = createDialog.getByPlaceholder(
-    "AI writes a short action item from the email",
-  );
-  const descriptionField = createDialog.getByPlaceholder(
-    "AI writes one line of context",
-  );
-  await expect(taskField).toBeVisible({ timeout: 60_000 });
-  await taskField.fill("Review the request");
-  await descriptionField.fill("Check the email and decide on next steps");
-
-  const projectSelect = getLabeledSelect(createDialog, "Project");
-  await projectSelect.click();
-  await page.getByRole("option", { name: "Work", exact: true }).click();
-  const dueDateSelect = getLabeledSelect(createDialog, "Due date");
-  await dueDateSelect.click();
-  await page.getByRole("option", { name: "Tomorrow", exact: true }).click();
-
   await createDialog
     .getByRole("textbox", { name: "Rule name" })
     .fill(RULE_NAME);
-  await createDialog.getByRole("button", { name: "Create" }).click();
-  await expect
-    .poll(() => getTodoistRuleState(emailAccountId), { timeout: 120_000 })
-    .toMatchObject({
-      integrationArgs: {
-        content: "Review the request",
-        description: "Check the email and decide on next steps",
-        dueString: "tomorrow",
-        projectId: "6X7rM8997g3RQmvh",
-        projectName: "Work",
-      },
-      integrationName: "todoist",
-      integrationToolName: "add-tasks",
-      name: RULE_NAME,
-      type: "INTEGRATION",
-    });
+  return createDialog;
+}
 
-  await page.reload();
+async function openEditRuleDialog(page: Page) {
   const ruleRow = page.getByRole("row").filter({ hasText: RULE_NAME });
   await expect(ruleRow).toBeVisible({ timeout: 60_000 });
   await ruleRow.getByRole("button", { name: "Toggle menu" }).click();
   await page.getByRole("menuitem", { name: "Edit manually" }).click();
+  return page.getByRole("dialog", { name: "Edit Rule" });
+}
 
-  const editDialog = page.getByRole("dialog", { name: "Edit Rule" });
-  await expect(editDialog.getByRole("combobox").first()).toContainText(
-    "Add Todoist task",
-  );
-  await expect(
-    editDialog.getByPlaceholder("AI writes a short action item from the email"),
-  ).toHaveValue("Review the request");
-  await expect(getLabeledSelect(editDialog, "Project")).toContainText("Work");
-  await expect(getLabeledSelect(editDialog, "Due date")).toContainText(
-    "Tomorrow",
-  );
-});
+async function chooseAction(page: Page, dialog: Locator, name: string) {
+  await dialog.getByRole("combobox").first().click();
+  await page.getByRole("option", { name }).click();
+}
 
 function getLabeledSelect(dialog: Locator, label: string) {
   return dialog
@@ -117,80 +244,14 @@ function getLabeledSelect(dialog: Locator, label: string) {
     .getByRole("combobox");
 }
 
-async function setupTodoistState(emailAccountId: string) {
-  await cleanupTodoistState(emailAccountId);
-  await withClient(async (client) => {
-    const integrationResult = await client.query<{ id: string }>(
-      `INSERT INTO "McpIntegration" (id, name, "createdAt", "updatedAt")
-       VALUES ($1, 'todoist', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-       ON CONFLICT (name) DO UPDATE SET "updatedAt" = CURRENT_TIMESTAMP
-       RETURNING id`,
-      [INTEGRATION_ID],
-    );
-    const integrationId = integrationResult.rows[0]?.id;
-    if (!integrationId) throw new Error("Could not seed Todoist integration");
-
-    const connectionId = getTodoistConnectionId(emailAccountId);
-    await client.query(
-      `INSERT INTO "McpConnection" (
-         id, name, "isActive", "accessToken", "integrationId",
-         "emailAccountId", "createdAt", "updatedAt"
-       )
-       VALUES ($1, 'Playwright Todoist', true, 'emulator-token', $2, $3,
-               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      [connectionId, integrationId, emailAccountId],
-    );
-    await client.query(
-      `INSERT INTO "McpTool" (
-         id, name, description, "isEnabled", "isWrite", "connectionId",
-         "createdAt", "updatedAt"
-       )
-       VALUES ($1, 'add-tasks', 'Add Todoist tasks', true, true, $2,
-               CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)`,
-      [`${connectionId}-add-tasks`, connectionId],
-    );
-  });
-}
-
-async function cleanupTodoistState(emailAccountId?: string) {
-  if (!emailAccountId) return;
-
-  await withClient(async (client) => {
-    await client.query(
-      `DELETE FROM "Rule"
-       WHERE "emailAccountId" = $1 AND name = $2`,
-      [emailAccountId, RULE_NAME],
-    );
-    await client.query(
-      `DELETE FROM "McpConnection"
-       WHERE id = $1`,
-      [getTodoistConnectionId(emailAccountId)],
-    );
-    await client.query(
-      `DELETE FROM "McpIntegration"
-       WHERE id = $1
-         AND NOT EXISTS (
-           SELECT 1 FROM "McpConnection" WHERE "integrationId" = $1
-         )`,
-      [INTEGRATION_ID],
-    );
-  });
-}
-
-async function getTodoistRuleState(emailAccountId: string) {
+async function getRuleAction(emailAccountId: string) {
   return withClient(async (client) => {
-    const result = await client.query<{
-      integrationArgs: Record<string, string> | null;
-      integrationName: string | null;
-      integrationToolName: string | null;
-      name: string;
-      type: string;
-    }>(
-      `SELECT r.name,
-              a.type::text,
+    const result = await client.query(
+      `SELECT a.type::text,
               a."integrationName",
               a."integrationToolName",
-              a."integrationArgs"
+              a."integrationArgs",
+              a."requireApproval"
        FROM "Rule" r
        JOIN "Action" a ON a."ruleId" = r.id
        WHERE r."emailAccountId" = $1 AND r.name = $2
@@ -202,8 +263,13 @@ async function getTodoistRuleState(emailAccountId: string) {
   });
 }
 
-function getTodoistConnectionId(emailAccountId: string) {
-  return `${emailAccountId}-playwright-todoist`;
+async function deleteRule(emailAccountId: string) {
+  await withClient((client) =>
+    client.query(
+      `DELETE FROM "Rule" WHERE "emailAccountId" = $1 AND name = $2`,
+      [emailAccountId, RULE_NAME],
+    ),
+  );
 }
 
 async function withClient<T>(callback: (client: Client) => Promise<T>) {

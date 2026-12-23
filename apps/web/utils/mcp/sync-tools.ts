@@ -117,7 +117,7 @@ function buildBuiltInTools(
   allTools: ListedTool[],
   logger: Logger,
 ): StoredTool[] {
-  const writeToolNames = integration.ruleActionWriteTools ?? [];
+  const writeToolNames = integration.writeTools ?? [];
   const writeTools = allTools.filter((tool) =>
     writeToolNames.includes(tool.name),
   );
@@ -130,6 +130,13 @@ function buildBuiltInTools(
       !writeToolNames.includes(tool.name) &&
       (!allowedToolNames || allowedToolNames.includes(tool.name)),
   );
+
+  // The endpoint that allows changes also lists tools that make them
+  if (integration.writeAccess && integration.canWrite) {
+    readTools = readTools.filter(
+      (tool) => tool.readOnlyHint ?? /^(get|list|search)_/.test(tool.name),
+    );
+  }
 
   // Pipedream exposes a changing tool catalog. Require both its annotation
   // and the operation name to indicate a read before storing the tool.
@@ -179,8 +186,9 @@ function buildCustomTools(
     ...allTools.filter((tool) => tool.readOnlyHint !== true),
   ];
 
-  // Custom tools never run as rule actions, so they are never write tools.
-  // Only tools the server annotates as read-only start enabled.
+  // Custom tools never run as rule actions, so they are never write tools here.
+  // Only tools the server annotates as read-only start enabled. The chat asks
+  // the user to confirm the others.
   return prioritized.slice(0, MAX_CUSTOM_TOOLS).map((tool) => ({
     ...tool,
     description: tool.description?.slice(0, MAX_CUSTOM_TOOL_DESCRIPTION_LENGTH),

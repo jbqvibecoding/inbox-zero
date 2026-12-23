@@ -130,6 +130,60 @@ describe("syncMcpTools", () => {
     });
   });
 
+  describe("integrations that ask for write access separately", () => {
+    function mockLinearConnection({ canWrite }: { canWrite: boolean }) {
+      prisma.mcpConnection.findFirst.mockResolvedValue({
+        id: "connection-1",
+        canWrite,
+        integration: { id: "integration-1", name: "linear" },
+        tools: [],
+      } as unknown as Awaited<
+        ReturnType<typeof prisma.mcpConnection.findFirst>
+      >);
+    }
+
+    it("stores lookups and the allowed write tools once changes are allowed", async () => {
+      mockLinearConnection({ canWrite: true });
+      mockListMcpTools.mockResolvedValue([
+        { name: "list_teams" },
+        { name: "get_issue", readOnlyHint: true },
+        { name: "research", readOnlyHint: true },
+        { name: "save_issue" },
+        { name: "delete_comment" },
+        { name: "list_and_archive", readOnlyHint: false },
+      ]);
+
+      await syncMcpTools("linear", "email-account-1", logger);
+
+      const [{ data }] = prisma.mcpTool.createMany.mock.calls[0] as [
+        { data: { name: string; isWrite: boolean }[] },
+      ];
+      expect(data.map(({ name, isWrite }) => ({ name, isWrite }))).toEqual([
+        { name: "list_teams", isWrite: false },
+        { name: "get_issue", isWrite: false },
+        { name: "research", isWrite: false },
+        { name: "save_issue", isWrite: true },
+      ]);
+    });
+
+    it("stores no write tools while the connection is read-only", async () => {
+      mockLinearConnection({ canWrite: false });
+      mockListMcpTools.mockResolvedValue([
+        { name: "list_teams" },
+        { name: "get_issue" },
+      ]);
+
+      await syncMcpTools("linear", "email-account-1", logger);
+
+      expect(prisma.mcpTool.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({ name: "list_teams", isWrite: false }),
+          expect.objectContaining({ name: "get_issue", isWrite: false }),
+        ],
+      });
+    });
+  });
+
   it("only enables custom server tools the server annotates as read-only", async () => {
     mockCustomIntegration();
     mockConnection([], "custom_abc");

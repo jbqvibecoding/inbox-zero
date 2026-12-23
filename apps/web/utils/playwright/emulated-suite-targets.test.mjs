@@ -184,7 +184,7 @@ fs.appendFileSync(env.CALL_LOG, JSON.stringify({
   debug: env.DEBUG,
   blob: env.PLAYWRIGHT_BLOB_REPORT_FILE,
   output: env.PLAYWRIGHT_OUTPUT_DIR,
-  todoist: env.PLAYWRIGHT_TODOIST_ENABLED,
+  mcpApps: env.PLAYWRIGHT_MCP_APPS_ENABLED,
   api: env.NEXT_PUBLIC_EXTERNAL_API_ENABLED,
 }) + "\\n");
 if (process.argv.includes("test")) {
@@ -212,7 +212,7 @@ if (process.argv.includes("test")) {
       PLAYWRIGHT_DRY_RUN: "",
       PLAYWRIGHT_SKIP_REPORT_MERGE: "",
       PLAYWRIGHT_RUN_ID: "",
-      PLAYWRIGHT_TODOIST_ENABLED: "",
+      PLAYWRIGHT_MCP_APPS_ENABLED: "",
       NEXT_PUBLIC_EXTERNAL_API_ENABLED: "",
     },
   });
@@ -228,7 +228,7 @@ if (process.argv.includes("test")) {
     specs.map((spec) => `__tests__/playwright/emulated/${spec}`),
   );
   expect(new Set(runs.map(({ runId }) => runId)).size).toBe(3);
-  expect(runs.map(({ todoist, api }) => [todoist, api])).toEqual([
+  expect(runs.map(({ mcpApps, api }) => [mcpApps, api])).toEqual([
     ["true", ""],
     ["", ""],
     ["", "true"],

@@ -12,10 +12,10 @@ import {
 import { TooltipExplanation } from "@/components/TooltipExplanation";
 import { getMessagingProviderName } from "@/utils/messaging/platforms";
 import { getConnectedRuleNotificationChannels } from "@/utils/messaging/routes";
-import { getIntegrationActionLabel } from "@/utils/mcp/tool-specs";
+import { INTEGRATION_TOOL_SPECS } from "@/utils/mcp/tool-specs";
 import { useIntegrationActionsEnabled } from "@/hooks/useFeatureFlags";
 
-const actionNames: Record<ActionType, string> = {
+const actionNames: Record<Exclude<ActionType, "INTEGRATION">, string> = {
   [ActionType.LABEL]: "Label",
   [ActionType.MOVE_FOLDER]: "Move to folder",
   [ActionType.ARCHIVE]: "Archive",
@@ -32,7 +32,6 @@ const actionNames: Record<ActionType, string> = {
   [ActionType.DIGEST]: "Add to digest",
   [ActionType.NOTIFY_MESSAGING_CHANNEL]: "Notify",
   [ActionType.NOTIFY_SENDER]: "Notify sender",
-  [ActionType.INTEGRATION]: getIntegrationActionLabel(),
 };
 
 const actionTooltips: Partial<Record<ActionType, string>> = {
@@ -81,24 +80,31 @@ function ActionSection({
     <div>
       <SectionHeader>{title}</SectionHeader>
       <div className="grid gap-2 mt-1">
-        {actions.map((actionType) => {
+        {actions.flatMap((actionType) => {
           const Icon = getActionIcon(actionType);
           const tooltip = actionTooltips[actionType];
-          return (
-            <div key={actionType} className="flex items-center gap-2">
+          return getActionNames(actionType, notifyActionName).map((name) => (
+            <div key={name} className="flex items-center gap-2">
               <Icon className="size-3.5 text-muted-foreground" />
-              <span className="text-sm">
-                {actionType === ActionType.NOTIFY_MESSAGING_CHANNEL
-                  ? notifyActionName
-                  : actionNames[actionType]}
-              </span>
+              <span className="text-sm">{name}</span>
               {tooltip && <TooltipExplanation text={tooltip} size="sm" />}
             </div>
-          );
+          ));
         })}
       </div>
     </div>
   );
+}
+
+function getActionNames(actionType: ActionType, notifyActionName: string) {
+  switch (actionType) {
+    case ActionType.INTEGRATION:
+      return INTEGRATION_TOOL_SPECS.map((spec) => spec.actionLabel);
+    case ActionType.NOTIFY_MESSAGING_CHANNEL:
+      return [notifyActionName];
+    default:
+      return [actionNames[actionType]];
+  }
 }
 
 function getNotifyActionName(

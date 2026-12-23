@@ -72,11 +72,11 @@ import { isDraftReplyActionType } from "@/utils/actions/draft-reply";
 import { findIntegration } from "@/utils/mcp/integrations";
 import {
   buildDefaultIntegrationArgs,
-  getIntegrationToolSpec,
-  getOnlyIntegrationToolSpec,
+  getIntegrationActionSpec,
   type IntegrationArgSpec,
   normalizeSelectArgValue,
 } from "@/utils/mcp/tool-specs";
+import { ConnectIntegrationButton } from "@/components/ConnectIntegrationButton";
 import { useIntegrations } from "@/hooks/useIntegrations";
 import { useIntegrationArgOptions } from "@/hooks/useIntegrationArgOptions";
 import { LoadingContent } from "@/components/LoadingContent";
@@ -87,6 +87,14 @@ import {
   getDraftReplyMessagingChannelIds,
   type DraftReplyDelivery,
 } from "@/app/(app)/[emailAccountId]/assistant/draftReplyActions";
+
+export type ActionTypeOption = {
+  label: string;
+  value: ActionType;
+  integrationName?: string; // Each app is its own option
+  icon: React.ElementType;
+  dividerBefore?: boolean;
+};
 
 type MessagingChannelOption = GetMessagingChannelsResponse["channels"][number];
 type MessagingProviderOption =
@@ -126,12 +134,7 @@ export function ActionSteps({
   emailAccountId: string;
   remove: (index?: number | number[]) => void;
   replaceActions: (actions: CreateRuleBody["actions"]) => void;
-  typeOptions: {
-    label: string;
-    value: ActionType;
-    icon: React.ElementType;
-    dividerBefore?: boolean;
-  }[];
+  typeOptions: ActionTypeOption[];
   folders: OutlookFolder[];
   foldersLoading: boolean;
   messagingChannels: MessagingChannelOption[];
@@ -216,12 +219,7 @@ function ActionCard({
   emailAccountId: string;
   remove: (index?: number | number[]) => void;
   replaceActions: (actions: CreateRuleBody["actions"]) => void;
-  typeOptions: {
-    label: string;
-    value: ActionType;
-    icon: React.ElementType;
-    dividerBefore?: boolean;
-  }[];
+  typeOptions: ActionTypeOption[];
   folders: OutlookFolder[];
   foldersLoading: boolean;
   messagingChannels: MessagingChannelOption[];
@@ -243,7 +241,10 @@ function ActionCard({
     : rawActionType;
   const fields = actionInputs[actionType].fields;
   const selectedTypeOption = typeOptions.find(
-    (option) => option.value === actionType,
+    (option) =>
+      option.value === actionType &&
+      (!option.integrationName ||
+        option.integrationName === primaryAction?.integrationName),
   );
   const SelectedTypeIcon = selectedTypeOption?.icon;
   const [expandedFields, setExpandedFields] = useState(false);
@@ -353,20 +354,24 @@ function ActionCard({
   const leftContent = (
     <FormItem>
       <Select
-        value={actionType}
-        onValueChange={(nextValue) =>
+        value={selectedTypeOption ? getOptionKey(selectedTypeOption) : ""}
+        onValueChange={(nextKey) => {
+          const nextOption = typeOptions.find(
+            (option) => getOptionKey(option) === nextKey,
+          );
+          if (!nextOption) return;
           updateActionType({
-            nextType: nextValue as ActionType,
+            nextOption,
             index,
             draftMessagingIndexes,
             primaryAction,
             setValue,
             remove,
-          })
-        }
+          });
+        }}
       >
         <FormControl>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[210px]">
             {selectedTypeOption ? (
               <div className="flex items-center gap-2">
                 {SelectedTypeIcon && <SelectedTypeIcon className="size-4" />}
@@ -380,10 +385,11 @@ function ActionCard({
         <SelectContent>
           {typeOptions.map((option) => {
             const Icon = option.icon;
+            const key = getOptionKey(option);
             return (
-              <div key={option.value}>
+              <div key={key}>
                 {option.dividerBefore && <SelectSeparator />}
-                <SelectItem value={option.value}>
+                <SelectItem value={key}>
                   <div className="flex items-center gap-2">
                     {Icon && <Icon className="size-4" />}
                     {option.label}
@@ -865,7 +871,6 @@ function ActionCard({
             control={control}
             setValue={setValue}
             errors={errors}
-            emailAccountId={emailAccountId}
           />
           {approvalNote}
         </Card>
@@ -1161,14 +1166,12 @@ function IntegrationArgFields({
   control,
   setValue,
   errors,
-  emailAccountId,
 }: {
   index: number;
   register: UseFormRegister<CreateRuleBody>;
   control: Control<CreateRuleBody>;
   setValue: UseFormSetValue<CreateRuleBody>;
   errors: FieldErrors<CreateRuleBody>;
-  emailAccountId: string;
 }) {
   const integrationName = useWatch({
     control,
@@ -1178,16 +1181,16 @@ function IntegrationArgFields({
     control,
     name: `actions.${index}.integrationToolName`,
   });
-  const spec =
-    getIntegrationToolSpec(integrationName, integrationToolName) ??
-    getOnlyIntegrationToolSpec();
+  const spec = getIntegrationActionSpec({
+    integrationName,
+    integrationToolName,
+  });
 
   const { data: integrationsData, isLoading: integrationsLoading } =
     useIntegrations();
-  const connection = integrationsData?.integrations.find(
-    (integration) => integration.name === spec?.integration,
-  )?.connection;
-  const isConnected = !!connection?.isActive;
+  const integration = integrationsData?.integrations.find(
+    (candidate) => candidate.name === spec?.integration,
+  );
 
   const integrationArgs = useWatch({
     control,
@@ -1195,9 +1198,8 @@ function IntegrationArgFields({
   });
 
   // react-hook-form widens a nested record's message to string | FieldError
-  const rawErrorMessage =
-    errors?.actions?.[index]?.integrationArgs?.message ||
-    errors?.actions?.[index]?.integrationArgs?.root?.message;
+  const argErrors = errors?.actions?.[index]?.integrationArgs;
+  const rawErrorMessage = argErrors?.message || argErrors?.root?.message;
   const errorMessage =
     typeof rawErrorMessage === "string" ? rawErrorMessage : undefined;
 
@@ -1205,19 +1207,20 @@ function IntegrationArgFields({
 
   const displayName =
     findIntegration(spec.integration)?.displayName ?? spec.integration;
+  const isConnected = !!integration?.connection?.isActive;
 
   return (
     <LoadingContent loading={integrationsLoading}>
-      {!isConnected ? (
+      {!isConnected || integration.isReadOnly ? (
         <div className="space-y-3">
           <MutedText className="px-1">
-            {`${displayName} isn't connected. Connect it to use this action.`}
+            {isConnected
+              ? `${displayName} doesn't allow changes yet. Allow them to use this action.`
+              : `${displayName} isn't connected. Connect it to use this action.`}
           </MutedText>
-          <Button asChild size="sm" variant="outline">
-            <Link href={prefixPath(emailAccountId, "/integrations")}>
-              {`Connect ${displayName}`}
-            </Link>
-          </Button>
+          {integration ? (
+            <ConnectIntegrationButton integration={integration} openInNewTab />
+          ) : null}
         </div>
       ) : (
         <div className="space-y-4">
@@ -1231,7 +1234,7 @@ function IntegrationArgFields({
               storedArgs={integrationArgs}
               integration={spec.integration}
               tool={spec.tool}
-              isConnected={isConnected}
+              error={argErrors?.[arg.key]?.message}
             />
           ))}
 
@@ -1250,7 +1253,7 @@ function IntegrationArgField({
   storedArgs,
   integration,
   tool,
-  isConnected,
+  error,
 }: {
   arg: IntegrationArgSpec;
   index: number;
@@ -1259,15 +1262,18 @@ function IntegrationArgField({
   storedArgs: CreateRuleBody["actions"][number]["integrationArgs"];
   integration: string;
   tool: string;
-  isConnected: boolean;
+  error?: string;
 }) {
-  const { data: optionsData, isLoading: optionsLoading } =
-    useIntegrationArgOptions({
-      integration,
-      tool,
-      argKey: arg.key,
-      enabled: isConnected && arg.control.type === "remote-select",
-    });
+  const {
+    data: optionsData,
+    isLoading: optionsLoading,
+    error: optionsError,
+  } = useIntegrationArgOptions({
+    integration,
+    tool,
+    argKey: arg.key,
+    enabled: arg.control.type === "remote-select",
+  });
 
   const args = (storedArgs ?? {}) as Record<string, string | null | undefined>;
   const storedValue = args[arg.key] ?? "";
@@ -1356,13 +1362,17 @@ function IntegrationArgField({
   return (
     <div className="space-y-2">
       <Label>{arg.label}</Label>
-      <LoadingContent loading={optionsLoading}>
+      <LoadingContent
+        loading={optionsLoading}
+        error={options.length ? undefined : optionsError}
+      >
         <Select
           value={selectedValue}
           onValueChange={(nextValue) => {
             setValue(
               `actions.${index}.integrationArgs.${arg.key}` as const,
               nextValue,
+              { shouldValidate: !!error },
             );
             if (!displayValueKey) return;
             setValue(
@@ -1373,7 +1383,7 @@ function IntegrationArgField({
           }}
         >
           <SelectTrigger>
-            <SelectValue />
+            <SelectValue placeholder={`Choose a ${arg.label.toLowerCase()}`} />
           </SelectTrigger>
           <SelectContent>
             {options.map((option) => (
@@ -1389,6 +1399,7 @@ function IntegrationArgField({
           </SelectContent>
         </Select>
       </LoadingContent>
+      {error ? <ErrorMessage message={error} /> : null}
     </div>
   );
 }
@@ -1492,15 +1503,22 @@ function formatDraftReplyReviewChannelLabel(channel?: MessagingChannelOption) {
   return channel.isConnected ? label : `${label} (Disconnected)`;
 }
 
+function getOptionKey({
+  value,
+  integrationName,
+}: Pick<ActionTypeOption, "value" | "integrationName">) {
+  return integrationName ? `${value}:${integrationName}` : value;
+}
+
 function updateActionType({
-  nextType,
+  nextOption,
   index,
   draftMessagingIndexes,
   primaryAction,
   setValue,
   remove,
 }: {
-  nextType: ActionType;
+  nextOption: ActionTypeOption;
   index: number;
   draftMessagingIndexes: number[];
   primaryAction?: CreateRuleBody["actions"][number];
@@ -1509,9 +1527,7 @@ function updateActionType({
 }) {
   if (!primaryAction) return;
 
-  const actionTypeBeforeUpdate = primaryAction.type;
-
-  if (nextType === ActionType.DRAFT_EMAIL) {
+  if (nextOption.value === ActionType.DRAFT_EMAIL) {
     setValue(`actions.${index}`, buildDraftEmailAction(primaryAction));
     if (draftMessagingIndexes.length > 0) {
       remove(draftMessagingIndexes);
@@ -1519,25 +1535,20 @@ function updateActionType({
     return;
   }
 
-  setValue(`actions.${index}.type`, nextType);
+  setValue(`actions.${index}.type`, nextOption.value);
   setValue(`actions.${index}.messagingChannelId`, null);
 
-  if (nextType === ActionType.INTEGRATION) {
-    if (actionTypeBeforeUpdate !== ActionType.INTEGRATION) {
-      const spec = getOnlyIntegrationToolSpec();
-      setValue(`actions.${index}.integrationName`, spec?.integration ?? null);
-      setValue(`actions.${index}.integrationToolName`, spec?.tool ?? null);
-      // Text args seed empty on purpose: empty means the AI writes them
-      setValue(
-        `actions.${index}.integrationArgs`,
-        spec ? buildDefaultIntegrationArgs(spec) : {},
-      );
-      setValue(`actions.${index}.delayInMinutes`, null);
-    }
-  } else {
-    setValue(`actions.${index}.integrationName`, null);
-    setValue(`actions.${index}.integrationToolName`, null);
-    setValue(`actions.${index}.integrationArgs`, null);
+  const spec = getIntegrationActionSpec(nextOption);
+  setValue(`actions.${index}.integrationName`, spec?.integration ?? null);
+  setValue(`actions.${index}.integrationToolName`, spec?.tool ?? null);
+  // Text args seed empty on purpose: empty means the AI writes them
+  setValue(
+    `actions.${index}.integrationArgs`,
+    spec ? buildDefaultIntegrationArgs(spec) : null,
+  );
+  if (spec) setValue(`actions.${index}.delayInMinutes`, null);
+  if (spec?.requiresApprovalByDefault) {
+    setValue(`actions.${index}.requireApproval`, true);
   }
 
   if (draftMessagingIndexes.length > 0) {

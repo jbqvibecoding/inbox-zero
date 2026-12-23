@@ -63,11 +63,11 @@ const stripeEmulatorPriceIds = {
     "price_playwright_professional_annually",
 };
 const stripeWebhookSecret = "whsec_playwright";
-const todoistEnabled = process.env.PLAYWRIGHT_TODOIST_ENABLED === "true";
-const todoistBaseUrl = todoistEnabled
+const mcpAppsEnabled = process.env.PLAYWRIGHT_MCP_APPS_ENABLED === "true";
+const mcpAppsBaseUrl = mcpAppsEnabled
   ? `http://localhost:${await getAvailablePort()}`
   : undefined;
-const todoistPort = todoistBaseUrl ? getUrlPort(todoistBaseUrl) : undefined;
+const mcpAppsPort = mcpAppsBaseUrl ? getUrlPort(mcpAppsBaseUrl) : undefined;
 const internalApiKey = process.env.INTERNAL_API_KEY ?? "secret";
 const nodeOptions = process.env.NODE_OPTIONS ?? "--max_old_space_size=6144";
 const runId = process.env.PLAYWRIGHT_RUN_ID ?? `${process.pid}-${Date.now()}`;
@@ -117,8 +117,8 @@ process.env.PLAYWRIGHT_LLM_BASE_URL = llmBaseUrl;
 for (const [key, priceId] of Object.entries(stripeEmulatorPriceIds)) {
   process.env[key] ??= priceId;
 }
-if (todoistBaseUrl) {
-  process.env.PLAYWRIGHT_TODOIST_BASE_URL = todoistBaseUrl;
+if (mcpAppsBaseUrl) {
+  process.env.PLAYWRIGHT_MCP_APPS_BASE_URL = mcpAppsBaseUrl;
 }
 
 export default defineConfig({
@@ -185,14 +185,14 @@ export default defineConfig({
       timeout: 240_000,
       reuseExistingServer: !process.env.CI,
     },
-    ...(todoistBaseUrl && todoistPort
+    ...(mcpAppsBaseUrl && mcpAppsPort
       ? [
           {
-            name: "Todoist emulator",
+            name: "MCP apps emulator",
             stdout: "pipe",
-            command: `pnpm exec tsx scripts/todoist-mcp-emulator.ts ${todoistPort}`,
+            command: `pnpm exec tsx scripts/mcp-apps-emulator.ts ${mcpAppsPort}`,
             cwd: process.cwd(),
-            url: `${todoistBaseUrl}/health`,
+            url: `${mcpAppsBaseUrl}/health`,
             timeout: 240_000,
             reuseExistingServer: !process.env.CI,
           },
@@ -231,8 +231,8 @@ export default defineConfig({
       name: "Next.js",
       stdout: "pipe",
       command: `${
-        todoistEnabled
-          ? "node --import ./__tests__/playwright/todoist-preload.mjs node_modules/next/dist/bin/next"
+        mcpAppsEnabled
+          ? "node --import ./__tests__/playwright/mcp-apps-preload.mjs node_modules/next/dist/bin/next"
           : "pnpm exec next"
       } ${production ? "start" : "dev --turbopack"} --port ${basePort}`,
       cwd: process.cwd(),

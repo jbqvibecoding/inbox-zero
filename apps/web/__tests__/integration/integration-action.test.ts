@@ -1,14 +1,13 @@
 /**
- * Integration test: INTEGRATION action (Todoist add-tasks) via a local
- * Todoist MCP emulator (__tests__/emulators/todoist-mcp.ts).
+ * Integration test: INTEGRATION actions (Todoist and Linear) via local
+ * stand-ins for the apps' MCP servers (__tests__/emulators).
  *
  * Covers the full write path: rule execution fires an INTEGRATION action,
- * which calls the todoist `add-tasks` MCP tool over real streamable HTTP.
- * Also covers tool sync (only the write tool is stored) and the
- * `find-projects` internal read used by the rule editor.
+ * which calls the app's MCP tool over real streamable HTTP. Also covers tool
+ * sync (which tools are stored) and the reads used by the rule editor.
  *
  * Usage:
- *   pnpm test-integration todoist-integration-action
+ *   pnpm test-integration integration-action
  */
 
 import {
@@ -21,22 +20,27 @@ import {
   vi,
 } from "vitest";
 import { createGmailTestHarness, type GmailTestHarness } from "./helpers";
+import { createEmulatedLinear } from "@/__tests__/emulators/linear-mcp";
 import {
-  createTodoistMcpEmulator,
-  type TodoistMcpEmulator,
-} from "@/__tests__/emulators/todoist-mcp";
+  type McpAppsEmulator,
+  startMcpAppsEmulator,
+} from "@/__tests__/emulators/mcp-apps";
+import { createEmulatedTodoist } from "@/__tests__/emulators/todoist-mcp";
 import { executeAct } from "@/utils/ai/choose-rule/execute";
+import { getRemoteSelectOptions } from "@/utils/mcp/arg-options";
 import { callMcpTool } from "@/utils/mcp/call-tool";
 import { combineActionsWithAiArgs } from "@/utils/ai/choose-rule/choose-args";
 import type { Action } from "@/generated/prisma/client";
 import { syncMcpTools } from "@/utils/mcp/sync-tools";
+import { getRemoteSelectArg } from "@/utils/mcp/tool-specs";
 import { ActionType, ExecutedRuleStatus } from "@/generated/prisma/enums";
 import { createTestLogger } from "@/__tests__/helpers";
 
 vi.hoisted(() => {
   process.env.NEXT_PUBLIC_INTEGRATION_ACTION_ENABLED = "true";
   process.env.MCP_SERVER_URL_OVERRIDES = JSON.stringify({
-    todoist: "http://localhost:4310/mcp",
+    todoist: "http://localhost:4310/todoist/mcp",
+    linear: "http://localhost:4310/linear/mcp",
   });
 });
 
@@ -91,8 +95,16 @@ const CONNECTED_TODOIST = {
   refreshToken: null,
   expiresAt: new Date(Date.now() + 60 * 60 * 1000),
   isActive: true,
+  canWrite: false,
   integration: { id: "integration-todoist", name: "todoist" },
   tools: [],
+};
+
+const CONNECTED_LINEAR = {
+  ...CONNECTED_TODOIST,
+  id: "conn-linear-1",
+  canWrite: true,
+  integration: { id: "integration-linear", name: "linear" },
 };
 
 const SEED_MESSAGES = [
@@ -109,15 +121,20 @@ const SEED_MESSAGES = [
 ];
 
 describe.skipIf(!RUN_INTEGRATION_TESTS)(
-  "INTEGRATION action (Todoist)",
+  "INTEGRATION action",
   { timeout: 30_000 },
   () => {
     let harness: GmailTestHarness;
-    let emulator: TodoistMcpEmulator;
+    const todoist = createEmulatedTodoist();
+    const linear = createEmulatedLinear();
+    let emulator: McpAppsEmulator;
     let threadId: string;
 
     beforeAll(async () => {
-      emulator = await createTodoistMcpEmulator({ port: MCP_EMULATOR_PORT });
+      emulator = await startMcpAppsEmulator({
+        port: MCP_EMULATOR_PORT,
+        apps: { todoist: todoist.app, linear: linear.app },
+      });
       harness = await createGmailTestHarness({
         email: TEST_EMAIL,
         messages: SEED_MESSAGES,
@@ -131,7 +148,8 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
     });
 
     beforeEach(() => {
-      emulator.addedTasks.length = 0;
+      todoist.addedTasks.length = 0;
+      linear.issues.length = 0;
       mockExecutedRuleUpdate.mockReset().mockResolvedValue({});
       mockMcpConnectionFindFirst
         .mockReset()
@@ -159,15 +177,15 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         logger: createTestLogger(),
       });
 
-      expect(emulator.addedTasks).toHaveLength(1);
-      expect(emulator.addedTasks[0]).toMatchObject({
+      expect(todoist.addedTasks).toHaveLength(1);
+      expect(todoist.addedTasks[0]).toMatchObject({
         content: "Review the contract",
         description: "Requested by sender@example.com",
         dueString: "tomorrow",
         projectId: "6X7rM8997g3RQmvh",
       });
       // projectName is display-only and must not be sent to Todoist
-      expect(emulator.addedTasks[0]).not.toHaveProperty("projectName");
+      expect(todoist.addedTasks[0]).not.toHaveProperty("projectName");
 
       expect(executedRuleStatuses()).not.toContain(ExecutedRuleStatus.ERROR);
     });
@@ -209,15 +227,15 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         logger: createTestLogger(),
       });
 
-      expect(emulator.addedTasks).toHaveLength(1);
-      expect(emulator.addedTasks[0]).toMatchObject({
+      expect(todoist.addedTasks).toHaveLength(1);
+      expect(todoist.addedTasks[0]).toMatchObject({
         content: "Review the contract",
         dueString: "tomorrow",
         projectId: "inbox",
       });
       // The AI returned nothing for description, so it is omitted entirely
-      expect(emulator.addedTasks[0]).not.toHaveProperty("description");
-      expect(emulator.addedTasks[0]).not.toHaveProperty("projectName");
+      expect(todoist.addedTasks[0]).not.toHaveProperty("description");
+      expect(todoist.addedTasks[0]).not.toHaveProperty("projectName");
 
       expect(executedRuleStatuses()).not.toContain(ExecutedRuleStatus.ERROR);
     });
@@ -237,7 +255,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         logger: createTestLogger(),
       });
 
-      expect(emulator.addedTasks).toHaveLength(0);
+      expect(todoist.addedTasks).toHaveLength(0);
       expect(executedRuleStatuses()).toContain(ExecutedRuleStatus.ERROR);
     });
 
@@ -273,6 +291,100 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
         ]),
       );
     });
+
+    test("creates a Linear issue in the chosen team", async () => {
+      mockMcpConnectionFindFirst.mockResolvedValue(CONNECTED_LINEAR);
+
+      await executeLinearAction();
+
+      expect(linear.issues).toEqual([
+        {
+          id: "ENG-1",
+          url: "https://linear.app/acme/issue/ENG-1",
+          // teamName is display-only and must not be sent to Linear
+          team: "team-1",
+          title: "Review the contract",
+          description: "The sender needs it reviewed by tomorrow.",
+        },
+      ]);
+      expect(executedRuleStatuses()).not.toContain(ExecutedRuleStatus.ERROR);
+    });
+
+    test("doesn't create a Linear issue until the user allows changes", async () => {
+      mockMcpConnectionFindFirst.mockResolvedValue({
+        ...CONNECTED_LINEAR,
+        canWrite: false,
+      });
+
+      await executeLinearAction();
+
+      expect(linear.issues).toEqual([]);
+      expect(executedRuleStatuses()).toContain(ExecutedRuleStatus.ERROR);
+    });
+
+    test("tool sync stores lookups and the one Linear tool that may write", async () => {
+      mockMcpConnectionFindFirst.mockResolvedValue(CONNECTED_LINEAR);
+
+      await syncMcpTools("linear", TEST_ACCOUNT_ID, createTestLogger());
+
+      const stored = mockMcpToolCreateMany.mock.calls[0]?.[0].data as {
+        name: string;
+        isWrite: boolean;
+      }[];
+      expect(stored.map(({ name, isWrite }) => ({ name, isWrite }))).toEqual([
+        { name: "list_teams", isWrite: false },
+        { name: "list_issues", isWrite: false },
+        { name: "save_issue", isWrite: true },
+      ]);
+    });
+
+    test("the rule editor can choose from the user's Linear teams", async () => {
+      mockMcpConnectionFindFirst.mockResolvedValue(CONNECTED_LINEAR);
+      const arg = getRemoteSelectArg({
+        integration: "linear",
+        tool: "save_issue",
+        argKey: "team",
+      });
+
+      const options = await getRemoteSelectOptions({
+        emailAccountId: TEST_ACCOUNT_ID,
+        integration: "linear",
+        control: arg!.control,
+      });
+
+      expect(options.map((option) => option.label)).toEqual([
+        "Engineering",
+        "Design",
+      ]);
+    });
+
+    function executeLinearAction() {
+      const executedRule = buildExecutedRule({
+        team: "team-1",
+        teamName: "Engineering",
+        title: "Review the contract",
+        description: "The sender needs it reviewed by tomorrow.",
+      });
+
+      return executeAct({
+        client: harness.provider,
+        executedRule: {
+          ...executedRule,
+          actionItems: executedRule.actionItems.map((action) => ({
+            ...action,
+            integrationName: "linear",
+            integrationToolName: "save_issue",
+          })),
+        },
+        message: buildMessage(threadId),
+        emailAccount: {
+          email: TEST_EMAIL,
+          id: TEST_ACCOUNT_ID,
+          userId: "test-user-id",
+        },
+        logger: createTestLogger(),
+      });
+    }
 
     function executedRuleStatuses() {
       return mockExecutedRuleUpdate.mock.calls.map(

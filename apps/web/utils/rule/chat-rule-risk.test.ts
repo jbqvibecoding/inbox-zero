@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ActionType } from "@/generated/prisma/enums";
+import { buildIntegrationAction } from "@/utils/mcp/tool-specs";
 import { actionsNeedChatRiskConfirmation } from "@/utils/rule/rule";
 
 describe("actionsNeedChatRiskConfirmation", () => {
@@ -102,12 +103,8 @@ describe("actionsNeedChatRiskConfirmation", () => {
       actions: [
         {
           type: ActionType.INTEGRATION,
-          fields: {
-            content: null,
-            description: null,
-            dueString: null,
-          },
           delayInMinutes: null,
+          ...buildIntegrationAction({ integration: "todoist", fields: {} }),
         },
       ],
     });
@@ -129,12 +126,15 @@ describe("actionsNeedChatRiskConfirmation", () => {
       actions: [
         {
           type: ActionType.INTEGRATION,
-          fields: {
-            content: "Review the contract",
-            description: "Sent by the contracts team",
-            dueString: "today",
-          },
           delayInMinutes: null,
+          ...buildIntegrationAction({
+            integration: "todoist",
+            fields: {
+              content: "Review the contract",
+              description: "Sent by the contracts team",
+              dueString: "today",
+            },
+          }),
         },
       ],
     });

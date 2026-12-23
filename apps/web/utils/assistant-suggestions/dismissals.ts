@@ -8,7 +8,14 @@ export function getSuggestionDismissalKey(
     case "rule-corrections":
       return `rule-corrections:${suggestion.ruleId}`;
     case "stop-asking":
-      return `stop-asking:${suggestion.ruleId}:${suggestion.actionType}`;
+      return [
+        suggestion.type,
+        suggestion.ruleId,
+        suggestion.actionType,
+        suggestion.integrationName,
+      ]
+        .filter(Boolean)
+        .join(":");
     default:
       return suggestion.type;
   }

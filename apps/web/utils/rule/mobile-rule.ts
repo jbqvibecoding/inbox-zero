@@ -1,6 +1,7 @@
 import { ConditionType } from "@/utils/config";
 import type { CreateRuleBody } from "@/utils/actions/rule.validation";
 import type { CreateRuleSchema } from "@/utils/ai/rule/create-rule-schema";
+import { buildIntegrationAction } from "@/utils/mcp/tool-specs";
 
 export function toCreateRuleBodyFromAiRule(
   rule: CreateRuleSchema,
@@ -49,6 +50,7 @@ export function toCreateRuleBodyFromAiRule(
       // An action held for approval runs when the user approves it.
       delayInMinutes: action.requireApproval ? null : action.delayInMinutes,
       requireApproval: action.requireApproval,
+      ...buildIntegrationAction(action),
     })),
   };
 }

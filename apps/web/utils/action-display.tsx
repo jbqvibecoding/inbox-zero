@@ -152,10 +152,21 @@ export const ACTION_TYPE_LABELS = {
   [ActionType.CALL_WEBHOOK]: "Call webhook",
   [ActionType.DIGEST]: "Add to digest",
   [ActionType.NOTIFY_SENDER]: "Notify sender",
-  // ActionType alone cannot name a specific tool; getIntegrationActionLabel
-  // gives the precise name when the action is known.
+  // ActionType alone cannot name a specific tool; getActionLabel gives the
+  // precise name when the action is known.
   [ActionType.INTEGRATION]: getIntegrationActionLabel(),
 } satisfies Record<ActionType, string>;
+
+/** An action's name. Integration actions are named after what they do in their app. */
+export function getActionLabel(action: {
+  type: ActionType;
+  integrationName?: string | null;
+  integrationToolName?: string | null;
+}): string {
+  return action.type === ActionType.INTEGRATION
+    ? getIntegrationActionLabel(action)
+    : ACTION_TYPE_LABELS[action.type];
+}
 
 export function getActionIcon(actionType: ActionType) {
   switch (actionType) {

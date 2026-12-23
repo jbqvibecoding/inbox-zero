@@ -8,4 +8,5 @@ export const decideActionApprovalBody = z.object({
 export const stopAskingForApprovalBody = z.object({
   ruleId: z.string().min(1),
   actionType: z.nativeEnum(ActionType),
+  integrationName: z.string().nullish(),
 });

@@ -3,7 +3,7 @@ import { ActionType, LogicalOperator } from "@/generated/prisma/enums";
 import { isMicrosoftProvider } from "@/utils/email/provider-types";
 import { isDefined } from "@/utils/types";
 import {
-  getOnlyIntegrationToolSpec,
+  INTEGRATION_TOOL_SPECS,
   type IntegrationToolSpec,
 } from "@/utils/mcp/tool-specs";
 import {
@@ -173,6 +173,9 @@ export type RuleActionFields = {
 
 export type RuleAction = {
   type: ActionType;
+  // The app an INTEGRATION action writes to. Its fields are the app's own, as
+  // described in INTEGRATION_TOOL_SPECS.
+  integration?: string | null;
   fields?: RuleActionFields | null;
   delayInMinutes?: number | null;
   requireApproval?: boolean | null;
@@ -186,7 +189,6 @@ export const createRuleActionSchema = (
     ...getAvailableActionsForRuleEditor({ provider }),
     ...getExtraAvailableActionsForRuleEditor({ integrationActionsEnabled }),
   ]);
-  const integrationToolSpec = getOnlyIntegrationToolSpec();
   const optionalFieldsSchema = createOptionalActionFieldsSchema(provider);
 
   const actionSchemas: [z.ZodTypeAny, z.ZodTypeAny, ...z.ZodTypeAny[]] = [
@@ -237,14 +239,14 @@ export const createRuleActionSchema = (
           ),
         ]
       : []),
-    ...(allowedActionTypes.has(ActionType.INTEGRATION) && integrationToolSpec
-      ? [
+    ...(allowedActionTypes.has(ActionType.INTEGRATION)
+      ? INTEGRATION_TOOL_SPECS.map((spec) =>
           createActionObjectSchema(
             ActionType.INTEGRATION,
-            createIntegrationFieldsSchema(integrationToolSpec),
-            integrationToolSpec.llmDescription,
+            createIntegrationFieldsSchema(spec),
+            spec,
           ),
-        ]
+        )
       : []),
   ];
 
@@ -275,18 +277,23 @@ export type CreateOrUpdateRuleSchema = CreateRuleSchema & {
 function createActionObjectSchema(
   type: ActionType,
   fields: z.ZodTypeAny,
-  description?: string,
+  integrationSpec?: IntegrationToolSpec,
 ) {
   return z
     .object({
       type: z.literal(type),
+      ...(integrationSpec && {
+        integration: z.literal(integrationSpec.integration),
+      }),
       fields,
       delayInMinutes: delayInMinutesLlmSchema,
       ...(canActionRequireApproval(type) && {
         requireApproval: requireApprovalLlmSchema,
       }),
     })
-    .describe(description ?? getActionTypeDescription(type));
+    .describe(
+      integrationSpec?.llmDescription ?? getActionTypeDescription(type),
+    );
 }
 
 const requireApprovalLlmSchema = z
@@ -381,12 +388,22 @@ function createRequiredFolderFieldsSchema(provider: string) {
 function createIntegrationFieldsSchema(spec: IntegrationToolSpec) {
   return z.object(
     Object.fromEntries(
-      spec.args
-        .filter((arg) => arg.llmDescription)
-        .map((arg) => [
-          arg.key,
-          optionalStringField(arg.llmDescription as string),
-        ]),
+      spec.args.flatMap((arg) => {
+        if (!arg.llmDescription) return [];
+        // The AI fills an empty arg for each email when it has an aiPrompt
+        const isRequired = arg.required && !arg.aiPrompt;
+        return [
+          [
+            arg.key,
+            isRequired
+              ? requiredStringField(
+                  arg.llmDescription,
+                  `INTEGRATION requires fields.${arg.key}.`,
+                )
+              : optionalStringField(arg.llmDescription),
+          ],
+        ];
+      }),
     ),
   );
 }

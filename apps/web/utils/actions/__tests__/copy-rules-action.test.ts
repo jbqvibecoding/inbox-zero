@@ -12,6 +12,9 @@ vi.mock("@/utils/prisma");
 vi.mock("@/utils/auth", () => ({
   auth: vi.fn(async () => ({ user: { id: "user1", email: "test@test.com" } })),
 }));
+vi.mock("@/utils/integration-action.server", () => ({
+  isIntegrationActionEnabledForEmailAccountId: vi.fn(async () => true),
+}));
 
 const sourceAccountId = "source-account-id";
 const targetAccountId = "target-account-id";
@@ -386,6 +389,47 @@ describe("copyRulesFromAccountAction", () => {
     expect(
       prisma.rule.create.mock.calls[0]?.[0].data.actions.createMany.data,
     ).toHaveLength(2);
+  });
+
+  it("copies what an integration action does", async () => {
+    for (const id of [sourceAccountId, targetAccountId]) {
+      prisma.emailAccount.findUnique.mockResolvedValueOnce(
+        getMockEmailAccountWithAccount({ id, userId: "user1" }) as any,
+      );
+    }
+    const integration = {
+      integrationName: "linear",
+      integrationToolName: "save_issue",
+      integrationArgs: { team: "team-1", teamName: "Engineering" },
+    };
+    prisma.rule.findMany.mockResolvedValueOnce([
+      {
+        ...getRule("Test", [], "Bugs"),
+        id: "rule1",
+        emailAccountId: sourceAccountId,
+        actions: [
+          {
+            ...getAction({ type: ActionType.INTEGRATION }),
+            ...integration,
+            requireApproval: true,
+          },
+        ],
+      },
+    ] as any);
+    prisma.rule.findMany.mockResolvedValueOnce([]);
+    prisma.rule.create.mockResolvedValue({} as any);
+
+    await copyRulesFromAccountAction({
+      sourceEmailAccountId: sourceAccountId,
+      targetEmailAccountId: targetAccountId,
+      ruleIds: ["rule1"],
+    });
+
+    expect(
+      prisma.rule.create.mock.calls[0]?.[0].data.actions?.createMany?.data,
+    ).toEqual([
+      expect.objectContaining({ ...integration, requireApproval: true }),
+    ]);
   });
 
   it("handles mixed copy and replace scenarios", async () => {

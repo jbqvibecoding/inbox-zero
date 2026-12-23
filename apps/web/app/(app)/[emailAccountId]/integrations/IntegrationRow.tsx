@@ -25,8 +25,10 @@ import {
   toggleMcpToolAction,
 } from "@/utils/actions/mcp";
 import { useAccount } from "@/providers/EmailAccountProvider";
+import { ConnectIntegrationButton } from "@/components/ConnectIntegrationButton";
+import { useConnectIntegration } from "@/hooks/useConnectIntegration";
+import { useIntegrationActionsEnabled } from "@/hooks/useFeatureFlags";
 import { RequestAccessDialog } from "./RequestAccessDialog";
-import { startMcpOAuth } from "./startMcpOAuth";
 import { truncate } from "@/utils/string";
 import { useProductAnalytics } from "@/hooks/useProductAnalytics";
 import { getActionErrorMessage } from "@/utils/error";
@@ -42,7 +44,8 @@ export function IntegrationRow({
 }: IntegrationRowProps) {
   const { emailAccountId } = useAccount();
   const analytics = useProductAnalytics("integrations");
-  const [connecting, setConnecting] = useState(false);
+  const { connect, isConnecting: connecting } = useConnectIntegration();
+  const actionsEnabled = useIntegrationActionsEnabled();
   const [disconnecting, setDisconnecting] = useState(false);
   const [testing, setTesting] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -57,13 +60,9 @@ export function IntegrationRow({
   const totalTools = conn?.tools?.length || 0;
   const connectionId = conn?.id;
   const tools = conn?.tools || [];
+  const canAllowChanges = integration.isReadOnly && isActive && actionsEnabled;
 
-  const handleConnect = async () => {
-    analytics.captureAction("integration_connect_started", {
-      integration: integration.name,
-      auth_type: integration.authType,
-    });
-
+  const handleConnect = () => {
     if (integration.authType === "api-token") {
       analytics.captureAction("integration_connect_failed", {
         integration: integration.name,
@@ -76,33 +75,7 @@ export function IntegrationRow({
       return;
     }
 
-    setConnecting(true);
-
-    try {
-      await startMcpOAuth({
-        integrationName: integration.name,
-        emailAccountId,
-      });
-    } catch (error) {
-      analytics.captureAction("integration_connect_failed", {
-        integration: integration.name,
-        reason: "auth_url_error",
-        error_message:
-          error instanceof Error && error.message ? error.message : undefined,
-      });
-      console.error(
-        `Failed to initiate ${integration.name} connection:`,
-        error,
-      );
-      toastError({
-        title: `Error connecting to ${integration.displayName}`,
-        description:
-          error instanceof Error && error.message
-            ? error.message
-            : "Please try again or contact support if the issue persists.",
-      });
-      setConnecting(false);
-    }
+    connect(integration);
   };
 
   const handleToggleToolsExpanded = () => {
@@ -277,6 +250,14 @@ export function IntegrationRow({
               </div>
               {integration.description && (
                 <MutedText>{integration.description}</MutedText>
+              )}
+              {canAllowChanges && (
+                <>
+                  <MutedText className="mb-2">
+                    Looks things up, but can't make changes
+                  </MutedText>
+                  <ConnectIntegrationButton integration={integration} />
+                </>
               )}
             </div>
           </div>

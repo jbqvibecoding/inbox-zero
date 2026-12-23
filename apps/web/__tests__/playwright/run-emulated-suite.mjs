@@ -144,15 +144,14 @@ for (const target of targets) {
         ),
         PLAYWRIGHT_OUTPUT_DIR: path.join(testResultsDir, provider, target.name),
         PLAYWRIGHT_RUN_ID: targetRunId,
-        ...(isIntegrationsTarget(target.path)
-          ? { NEXT_PUBLIC_INTEGRATIONS_ENABLED: "true" }
-          : {}),
-        ...(isAutomationTarget(target.path)
+        ...(isIntegrationsTarget(target.path) || usesMcpApps(target.path)
           ? {
               NEXT_PUBLIC_INTEGRATIONS_ENABLED: "true",
               NEXT_PUBLIC_INTEGRATION_ACTION_ENABLED: "true",
-              PLAYWRIGHT_TODOIST_ENABLED: "true",
             }
+          : {}),
+        ...(usesMcpApps(target.path)
+          ? { PLAYWRIGHT_MCP_APPS_ENABLED: "true" }
           : {}),
         // The spec's knowledge base MCP emulator listens on local http
         ...(/[\\/]integrations[\\/]custom-mcp-server\.spec\.ts$/.test(
@@ -282,8 +281,8 @@ function isIntegrationsTarget(targetPath) {
   return /[\\\\/]integrations(?:[\\\\/]|$)/.test(targetPath);
 }
 
-function isAutomationTarget(targetPath) {
-  return /[\\/]automation(?:[\\/]|$)/.test(targetPath);
+function usesMcpApps(targetPath) {
+  return /[\\/](?:automation|chat|meetings)(?:[\\/]|$)/.test(targetPath);
 }
 
 function isSettingsTarget(targetPath) {
