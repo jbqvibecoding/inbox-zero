@@ -540,7 +540,8 @@ async function expectInViewport(locator: Locator) {
 
 async function routeActivePremium(page: Page) {
   await page.route("**/api/user/me", async (route) => {
-    const response = await route.fetch();
+    // Retries if the server closes the idle connection this request reuses
+    const response = await route.fetch({ maxRetries: 1 });
     const user = await response.json();
     await route.fulfill({
       response,
@@ -558,7 +559,7 @@ async function routeActivePremium(page: Page) {
 
 async function routeWithoutPremium(page: Page) {
   await page.route("**/api/user/me", async (route) => {
-    const response = await route.fetch();
+    const response = await route.fetch({ maxRetries: 1 });
     await route.fulfill({
       response,
       json: { ...(await response.json()), premium: null },

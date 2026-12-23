@@ -14,7 +14,8 @@ test("shows the assistant address with an upgrade hint and copies it", async ({
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
   // Other specs can leave a premium record on the shared test account.
   await page.route("**/api/user/me", async (route) => {
-    const response = await route.fetch();
+    // Retries if the server closes the idle connection this request reuses
+    const response = await route.fetch({ maxRetries: 1 });
     await route.fulfill({
       response,
       json: { ...(await response.json()), premium: null },
