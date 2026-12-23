@@ -16,6 +16,7 @@ You can also ask about your connected apps in [AI Chat](/essentials/ai-chat), an
 
 - Early Access must be enabled for the account.
 - Connecting an integration requires the **Plus plan or higher**.
+- On a self-hosted instance, set `NEXT_PUBLIC_INTEGRATIONS_ENABLED=true`. To also use connected apps in chat and make changes in them, set `NEXT_PUBLIC_INTEGRATION_ACTION_ENABLED=true`. See [Environment Variables](/hosting/environment-variables).
 
 ## Available integrations
 
@@ -60,7 +61,7 @@ If an app stops responding while a change is being made, Inbox Zero can't tell w
 
 ### Allow changes in Linear
 
-Linear starts with read-only access. To let Inbox Zero create and update issues, select **Allow changes** in the Linear row on the **Integrations** page and approve access on Linear's screen. If you cancel, Linear stays connected with read-only access.
+Linear starts with read-only access. To let Inbox Zero create and update issues, select **Allow changes** under Linear on the **Integrations** page and approve access on Linear's screen. If you cancel, Linear stays connected with read-only access.
 
 When you connect Linear from a rule or from a recorded meeting, Inbox Zero asks for this access right away.
 
