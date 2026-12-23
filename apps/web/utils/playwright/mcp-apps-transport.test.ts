@@ -9,6 +9,7 @@ const execFileAsync = promisify(execFile);
 test.each([
   { app: "todoist", serverUrl: MCP_INTEGRATIONS.todoist.serverUrl },
   { app: "linear", serverUrl: MCP_INTEGRATIONS.linear.writeAccess?.serverUrl },
+  { app: "attio", serverUrl: MCP_INTEGRATIONS.attio.serverUrl },
 ])("production fetch reaches the $app emulator with its MCP body and token intact", async ({
   app,
   serverUrl,

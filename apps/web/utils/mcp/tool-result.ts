@@ -1,3 +1,7 @@
+import { truncate } from "@/utils/string";
+
+const MAX_MESSAGE_LENGTH = 300;
+
 /** The JSON values in a tool's response, which carries them as text. */
 export function parseJsonContent(content: unknown): unknown[] {
   return getTexts(content).flatMap((text) => {
@@ -22,6 +26,15 @@ export function findAppUrl(
     .find((url) => isAppUrl(url, domain));
 }
 
+/** What a response says went wrong. Some apps add a sentence to their JSON. */
+export function getResultMessage(content: unknown): string | undefined {
+  const texts = getTexts(content);
+  const sentences = texts.filter((text) => parseJson(text) === undefined);
+  const message = (sentences.length ? sentences : texts).join("\n").trim();
+
+  return message ? truncate(message, MAX_MESSAGE_LENGTH) : undefined;
+}
+
 function getTexts(content: unknown): string[] {
   if (!Array.isArray(content)) return [];
   return content.flatMap((item) =>
@@ -38,11 +51,13 @@ function parseJson(text: string): unknown {
 }
 
 // The record itself, or one wrapped as in `{ issue: { url } }`. Links further
-// down belong to other records.
+// down belong to other records. Attio calls the link `web_url`.
 function getRecordUrls(value: unknown): string[] {
   if (!isRecord(value)) return [];
   return [value, ...Object.values(value)].flatMap((record) =>
-    isRecord(record) && typeof record.url === "string" ? [record.url] : [],
+    isRecord(record)
+      ? [record.url, record.web_url].filter((url) => typeof url === "string")
+      : [],
   );
 }
 

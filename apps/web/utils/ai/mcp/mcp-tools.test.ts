@@ -25,6 +25,7 @@ vi.mock("@/utils/mcp/transport", () => ({
 
 type ConnectionRow = {
   id: string;
+  canWrite?: boolean;
   integration: { id: string; name: string };
   tools: { name: string }[];
 };
@@ -235,4 +236,171 @@ describe("createMcpToolsForAgent", () => {
 
     expect(Object.keys(result.tools)).toEqual(["notion-search_docs"]);
   });
+
+  it("prepares a change instead of making it", async () => {
+    mockConnections([linearConnection({ canWrite: true })]);
+    const { execute } = mockServerTools([
+      "list_teams",
+      "save_issue",
+      "delete_comment",
+    ]);
+    const prepareWrite = vi.fn().mockReturnValue("Prepared");
+
+    const { tools } = await createMcpToolsForAgent("email-account-1", {
+      prepareWrite,
+    });
+    expect(Object.keys(tools)).toEqual(["list_teams", "save_issue"]);
+
+    await expect(
+      callTool(tools.save_issue, { title: "Fix login" }),
+    ).resolves.toBe("Prepared");
+    expect(prepareWrite).toHaveBeenCalledWith({
+      integration: "linear",
+      app: "Linear",
+      tool: "save_issue",
+      args: { title: "Fix login" },
+    });
+    expect(execute).not.toHaveBeenCalled();
+
+    await callTool(tools.list_teams, {});
+    expect(execute).toHaveBeenCalledWith("list_teams");
+    expect(prepareWrite).toHaveBeenCalledOnce();
+  });
+
+  it("offers no change in an app the user only allowed lookups in", async () => {
+    mockConnections([linearConnection({ canWrite: false })]);
+    mockServerTools(["list_teams", "save_issue"]);
+
+    const { tools } = await createMcpToolsForAgent("email-account-1", {
+      prepareWrite: vi.fn(),
+    });
+
+    expect(Object.keys(tools)).toEqual(["list_teams"]);
+  });
+
+  it("prepares every tool of a custom server that isn't marked read-only", async () => {
+    mockConnections([
+      {
+        id: "connection-1",
+        integration: { id: "integration-1", name: "custom_abc" },
+        tools: [{ name: "search" }, { name: "create" }, { name: "remove" }],
+      },
+    ]);
+    prisma.mcpIntegration.findFirst.mockResolvedValue({
+      name: "custom_abc",
+      displayName: "Knowledge base",
+      serverUrl: "https://mcp.example.com/mcp",
+      authType: "API_TOKEN",
+    } as never);
+    const { execute } = mockServerTools(["search", "create", "remove"], {
+      search: { readOnlyHint: true },
+      remove: { readOnlyHint: false },
+    });
+    const prepareWrite = vi.fn().mockReturnValue("Prepared");
+
+    const { tools } = await createMcpToolsForAgent("email-account-1", {
+      prepareWrite,
+    });
+    for (const tool of Object.values(tools)) await callTool(tool, {});
+
+    expect(execute.mock.calls).toEqual([["search"]]);
+    expect(prepareWrite.mock.calls.map(([write]) => write.tool)).toEqual([
+      "create",
+      "remove",
+    ]);
+  });
+
+  it("only looks up Todoist tasks for an agent that can prepare changes", async () => {
+    mockConnections([
+      {
+        id: "connection-1",
+        integration: { id: "integration-1", name: "todoist" },
+        tools: [],
+      },
+    ]);
+    mockServerTools([
+      "find-projects",
+      "find-tasks",
+      "add-tasks",
+      "delete-task",
+    ]);
+
+    const readOnly = await createMcpToolsForAgent("email-account-1");
+    expect(readOnly.tools).toEqual({});
+    expect(mockCreateMCPClient).not.toHaveBeenCalled();
+
+    const { tools } = await createMcpToolsForAgent("email-account-1", {
+      prepareWrite: vi.fn(),
+    });
+    expect(Object.keys(tools)).toEqual([
+      "find-projects",
+      "find-tasks",
+      "add-tasks",
+    ]);
+  });
+
+  it("names the apps it couldn't reach, without waiting for one that hangs", async () => {
+    mockConnections([
+      {
+        id: "connection-1",
+        integration: { id: "integration-1", name: "notion" },
+        tools: [{ name: "notion-search" }],
+      },
+      linearConnection({ canWrite: true }),
+    ]);
+    const closeHangingClient = vi.fn();
+    mockCreateMCPClient
+      .mockResolvedValueOnce({
+        tools: () => new Promise(() => {}),
+        close: closeHangingClient,
+      })
+      .mockRejectedValueOnce(new Error("connection refused"));
+
+    const result = await createMcpToolsForAgent("email-account-1", {
+      abortSignal: AbortSignal.timeout(20),
+    });
+
+    expect(result.tools).toEqual({});
+    expect(result.unavailableApps.sort()).toEqual(["Linear", "Notion"]);
+
+    await result.cleanup();
+    expect(closeHangingClient).toHaveBeenCalledOnce();
+  });
 });
+
+function linearConnection({ canWrite }: { canWrite: boolean }): ConnectionRow {
+  return {
+    id: "connection-linear",
+    canWrite,
+    integration: { id: "integration-linear", name: "linear" },
+    tools: [{ name: "list_teams" }],
+  };
+}
+
+function mockServerTools(
+  names: string[],
+  annotations: Record<string, { readOnlyHint?: boolean }> = {},
+) {
+  const execute = vi.fn();
+  mockCreateMCPClient.mockResolvedValue({
+    tools: async () =>
+      Object.fromEntries(
+        names.map((name) => [
+          name,
+          {
+            description: name,
+            metadata: { annotations: annotations[name] },
+            execute: async () => execute(name),
+          },
+        ]),
+      ),
+    close: vi.fn(),
+  });
+  return { execute };
+}
+
+function callTool(tool: unknown, args: Record<string, unknown>) {
+  return (tool as { execute: (args: unknown) => Promise<unknown> }).execute(
+    args,
+  );
+}

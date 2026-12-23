@@ -1,9 +1,16 @@
 import type { UIMessage } from "ai";
+import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import {
+  type MessageContext,
+  meetingContextSchema,
+} from "@/utils/ai/assistant/chat-context-validation";
 import { trimToNonEmptyString } from "@/utils/string";
 import type { AssistantInput } from "@/utils/actions/assistant-chat.validation";
 
 const CHAT_MESSAGE_METADATA_SCHEMA_VERSION = 1;
+
+const meetingMetadataSchema = z.object({ hiddenContext: meetingContextSchema });
 
 export type AssistantChatRunMetadata = {
   runId: string;
@@ -44,19 +51,10 @@ export function buildUserChatMessageMetadata({
   inlineActions,
 }: {
   runId: string;
-  context?: AssistantInput["context"];
+  context?: MessageContext;
   inlineActions?: AssistantInput["inlineActions"];
 }): Prisma.InputJsonObject {
-  const hiddenContext = context
-    ? {
-        type: context.type,
-        messageId: context.message.id,
-        threadId: context.message.threadId,
-        ...(context.type === "fix-rule"
-          ? { resultCount: context.results.length }
-          : {}),
-      }
-    : null;
+  const hiddenContext = context ? getContextReference(context) : null;
   const inlineActionMetadata = inlineActions?.length
     ? {
         types: [...new Set(inlineActions.map((action) => action.type))],
@@ -73,6 +71,29 @@ export function buildUserChatMessageMetadata({
     runId,
     ...(hiddenContext ? { hiddenContext } : {}),
     ...(inlineActionMetadata ? { inlineActions: inlineActionMetadata } : {}),
+  };
+}
+
+/** A thread about a meeting stays about it, so its later messages need it too. */
+export function getMeetingContextOfThread(
+  messages: { metadata: Prisma.JsonValue }[],
+) {
+  for (const { metadata } of messages.toReversed()) {
+    const { data } = meetingMetadataSchema.safeParse(metadata);
+    if (data) return data.hiddenContext;
+  }
+}
+
+function getContextReference(context: MessageContext) {
+  if (context.type === "meeting") return context;
+
+  return {
+    type: context.type,
+    messageId: context.message.id,
+    threadId: context.message.threadId,
+    ...(context.type === "fix-rule"
+      ? { resultCount: context.results.length }
+      : {}),
   };
 }
 

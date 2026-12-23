@@ -1,6 +1,7 @@
 import type { JSONValue, ModelMessage } from "ai";
 import type { Logger } from "@/utils/logger";
 import type { MessageContext } from "@/utils/ai/assistant/chat-context-validation";
+import { getMeetingChatContext } from "@/utils/meeting-recorder/chat-context";
 import { escapeHtml, sliceHead } from "@/utils/string";
 import { stringifyEmail } from "@/utils/stringify-email";
 import { getEmailForLLM } from "@/utils/get-email-from-message";
@@ -43,6 +44,10 @@ import {
   searchMemoriesTool,
 } from "./chat-memory-tools";
 import { getCalendarEventsTool } from "./chat-calendar-tools";
+import {
+  askIntegrationsTool,
+  getConnectedAppsForChat,
+} from "./chat-integration-tools";
 import { hasUsableCalendarConnection } from "@/utils/calendar/event-provider";
 import type { MessagingPlatform } from "@/utils/messaging/platforms";
 import type { SerializedMatchReason } from "@/utils/ai/choose-rule/types";
@@ -167,6 +172,13 @@ export async function aiProcessAssistantChat({
       message: describeCalendarLookupError(error),
     };
   }
+  const connectedApps = integrationActionsEnabled
+    ? await getConnectedAppsForChat({
+        emailAccountId,
+        userId: user.userId,
+        logger,
+      })
+    : [];
   const system = buildResolvedSystemPrompt({
     emailSendToolsEnabled,
     draftReplyActionsEnabled,
@@ -283,6 +295,15 @@ export async function aiProcessAssistantChat({
           `<email>\n${sliceHead(stringifyEmail(getEmailForLLM(context.message as ParsedMessage, { maxLength: 3000 }), 3000), 12_000)}\n</email>`,
       },
     ];
+  } else if (context?.type === "meeting") {
+    const meetingContext = await getMeetingChatContext({
+      meetingId: context.meetingId,
+      emailAccountId,
+      timezone: userTimezone,
+    });
+    if (meetingContext) {
+      hiddenContextMessage = [{ role: "user", content: meetingContext }];
+    }
   }
 
   const contextMessages = [
@@ -351,6 +372,16 @@ export async function aiProcessAssistantChat({
     // Progressive disclosure groups (registered but not active by default)
     ...(calendarConnection.state === "connected"
       ? { getCalendarEvents: getCalendarEventsTool(toolOptions) }
+      : {}),
+    ...(connectedApps.length > 0
+      ? {
+          askIntegrations: askIntegrationsTool({
+            emailAccount: user,
+            connectedApps,
+            responseSurface,
+            logger,
+          }),
+        }
       : {}),
     // Attachments
     readAttachment: readAttachmentTool(toolOptions),

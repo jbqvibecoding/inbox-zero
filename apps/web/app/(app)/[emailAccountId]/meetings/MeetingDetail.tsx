@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CreateTasksDialog } from "@/app/(app)/[emailAccountId]/meetings/CreateTasksDialog";
+import { LogToCrmButton } from "@/app/(app)/[emailAccountId]/meetings/LogToCrmButton";
 import { MeetingTaskState } from "@/app/(app)/[emailAccountId]/meetings/MeetingTaskState";
 import { getMeetingDetailState } from "@/app/(app)/[emailAccountId]/meetings/meeting-detail-state";
 import { useIntegrationActionsEnabled } from "@/hooks/useFeatureFlags";
@@ -205,7 +206,14 @@ export function MeetingDetail({
 
           {summary && (
             <>
-              <DetailSection title="Summary">
+              <DetailSection
+                title="Summary"
+                action={
+                  integrationActionsEnabled ? (
+                    <LogToCrmButton meetingId={data.id} onOpenChat={onClose} />
+                  ) : null
+                }
+              >
                 <p className="text-sm leading-relaxed">{summary.overview}</p>
                 <SummaryList items={summary.keyDecisions} title="Decisions" />
               </DetailSection>

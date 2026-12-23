@@ -196,6 +196,34 @@ export const pendingForgetMemoryToolOutputSchema = z.object({
 
 export const confirmAssistantForgetMemoryBody = confirmAssistantActionBaseBody;
 
+export const pendingIntegrationChangeToolOutputSchema = z.object({
+  success: z.literal(true),
+  actionType: z.literal("change_integration"),
+  requiresConfirmation: z.literal(true),
+  confirmationState: z.enum(["pending", "processing", "confirmed"]),
+  confirmationProcessingAt: z.string().optional(),
+  confirmationError: z.string().optional(), // Why the last try didn't go through
+  change: z.object({
+    integration: z.string().min(1),
+    app: z.string().min(1),
+    tool: z.string().min(1),
+    args: z.record(z.string(), z.unknown()),
+  }),
+  confirmationResult: z
+    .object({
+      confirmedAt: z.string().min(1),
+      url: z.string().optional(),
+      warning: z.string().optional(),
+    })
+    .optional(),
+});
+export type PendingIntegrationChangeToolOutput = z.infer<
+  typeof pendingIntegrationChangeToolOutputSchema
+>;
+
+export const confirmAssistantIntegrationChangeBody =
+  confirmAssistantActionBaseBody;
+
 const assistantChatTextPartSchema = z.object({
   type: z.literal("text"),
   text: z.string().min(1).max(ASSISTANT_CHAT_MAX_TEXT_LENGTH),

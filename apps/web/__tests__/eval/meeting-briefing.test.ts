@@ -10,7 +10,11 @@ import { aiGenerateMeetingBriefing } from "@/utils/ai/meeting-briefs/generate-br
 import { createScopedLogger } from "@/utils/logger";
 
 vi.mock("@/utils/ai/mcp/mcp-tools", () => ({
-  createMcpToolsForAgent: async () => ({ tools: {}, cleanup: async () => {} }),
+  createMcpToolsForAgent: async () => ({
+    tools: {},
+    unavailableApps: [],
+    cleanup: async () => {},
+  }),
 }));
 vi.mock("@/utils/ai/web-search", () => ({
   getWebSearchConfigForProvider: () => null,

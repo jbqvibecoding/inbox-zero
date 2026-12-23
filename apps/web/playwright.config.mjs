@@ -65,7 +65,8 @@ const stripeEmulatorPriceIds = {
 const stripeWebhookSecret = "whsec_playwright";
 const mcpAppsEnabled = process.env.PLAYWRIGHT_MCP_APPS_ENABLED === "true";
 const mcpAppsBaseUrl = mcpAppsEnabled
-  ? `http://localhost:${await getAvailablePort()}`
+  ? (process.env.PLAYWRIGHT_MCP_APPS_BASE_URL ??
+    `http://localhost:${await getAvailablePort()}`)
   : undefined;
 const mcpAppsPort = mcpAppsBaseUrl ? getUrlPort(mcpAppsBaseUrl) : undefined;
 const internalApiKey = process.env.INTERNAL_API_KEY ?? "secret";

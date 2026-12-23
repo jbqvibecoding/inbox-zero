@@ -294,6 +294,7 @@ The requested page "${id}" could not be found or you don't have access to it.`;
         );
         vi.mocked(createMcpToolsForAgent).mockResolvedValue({
           tools: getMockHubSpotTools(),
+          unavailableApps: [],
           cleanup: async () => {},
         });
 
@@ -334,6 +335,7 @@ The requested page "${id}" could not be found or you don't have access to it.`;
         );
         vi.mocked(createMcpToolsForAgent).mockResolvedValue({
           tools: getMockNotionTools(),
+          unavailableApps: [],
           cleanup: async () => {},
         });
 
@@ -380,6 +382,7 @@ The requested page "${id}" could not be found or you don't have access to it.`;
             ...getMockHubSpotTools(),
             ...getMockNotionTools(),
           },
+          unavailableApps: [],
           cleanup: async () => {},
         });
 
@@ -423,6 +426,7 @@ The requested page "${id}" could not be found or you don't have access to it.`;
         );
         vi.mocked(createMcpToolsForAgent).mockResolvedValue({
           tools: {},
+          unavailableApps: [],
           cleanup: async () => {},
         });
         prisma.emailAccount.findUnique.mockResolvedValue({
@@ -472,6 +476,7 @@ The requested page "${id}" could not be found or you don't have access to it.`;
         );
         vi.mocked(createMcpToolsForAgent).mockResolvedValue({
           tools: {},
+          unavailableApps: [],
           cleanup: async () => {},
         });
 

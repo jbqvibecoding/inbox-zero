@@ -11,16 +11,27 @@ import { sleep } from "@/utils/sleep";
 import { convertNewlinesToBr, escapeHtml, truncate } from "@/utils/string";
 import { isDuplicateError } from "@/utils/prisma-helpers";
 import {
+  callMcpTool,
+  McpToolOutcomeUnknownError,
+  McpToolRejectedError,
+} from "@/utils/mcp/call-tool";
+import { findIntegration } from "@/utils/mcp/integrations";
+import { findAppUrl, getResultMessage } from "@/utils/mcp/tool-result";
+import { getIntegrationToolSpec } from "@/utils/mcp/tool-specs";
+import { assertCanChangeIntegration } from "@/utils/mcp/write-access";
+import {
   type AssistantEmailConfirmationResult,
   type AssistantPendingEmailActionType,
   type AssistantPendingEmailToolOutput,
   pendingCreateRuleToolOutputSchema,
   pendingForgetMemoryToolOutputSchema,
   pendingForwardEmailToolOutputSchema,
+  pendingIntegrationChangeToolOutputSchema,
   pendingReplyEmailToolOutputSchema,
   pendingSaveMemoryToolOutputSchema,
   pendingSendEmailToolOutputSchema,
   type PendingForwardEmailToolOutput,
+  type PendingIntegrationChangeToolOutput,
   type PendingReplyEmailToolOutput,
   type PendingSendEmailToolOutput,
 } from "./assistant-chat.validation";
@@ -37,6 +48,8 @@ const SAVE_MEMORY_CONFIRMATION_IN_PROGRESS_ERROR =
   "Memory save confirmation already in progress";
 const FORGET_MEMORY_CONFIRMATION_IN_PROGRESS_ERROR =
   "Already forgetting these memories";
+const INTEGRATION_CHANGE_CONFIRMATION_IN_PROGRESS_ERROR =
+  "Already making this change";
 const CONFIRMATION_PROCESSING_LEASE_MS = 5 * 60 * 1000;
 const CONFIRMATION_PERSIST_MAX_ATTEMPTS = 3;
 const PENDING_ACTION_PERSIST_WAIT_MS = 2000;
@@ -574,6 +587,147 @@ export async function confirmAssistantForgetMemoryForAccount({
   };
 }
 
+export async function confirmAssistantIntegrationChangeForAccount({
+  chatId,
+  chatMessageId,
+  toolCallId,
+  waitForPersistence,
+  emailAccountId,
+  userId,
+  logger,
+}: {
+  chatId: string;
+  chatMessageId?: string;
+  toolCallId: string;
+  waitForPersistence?: boolean;
+  emailAccountId: string;
+  userId: string;
+  logger: Logger;
+}) {
+  const findPart = (parts: unknown) =>
+    findPendingAssistantIntegrationChangePart({ parts, toolCallId });
+
+  const reservation = await reservePendingAssistantPart({
+    chatId,
+    chatMessageId,
+    emailAccountId,
+    logger,
+    findPart,
+    getConfirmed: (lookup) =>
+      lookup.output.confirmationState === "confirmed" &&
+      lookup.output.confirmationResult
+        ? lookup.output.confirmationResult
+        : null,
+    // The app may have the change, even if the attempt was cut off long ago
+    validateLookup: ({ output }) => {
+      if (output.confirmationState !== "processing") return;
+      throw new SafeError(
+        `Already sent. Check ${output.change.app} to see whether it went through.`,
+      );
+    },
+    logPrefix: "Assistant integration change confirmation",
+    waitForPersistenceMs: waitForPersistence
+      ? PENDING_ACTION_PERSIST_WAIT_MS
+      : undefined,
+    inProgressError: INTEGRATION_CHANGE_CONFIRMATION_IN_PROGRESS_ERROR,
+    onMessageNotFound: () => {
+      logger.warn(
+        "Assistant integration change confirmation: chat message not found",
+        { chatMessageId, toolCallId },
+      );
+      throw new SafeError("Chat message not found");
+    },
+    onPartNotFound: (resolvedChatMessageId) => {
+      logger.warn(
+        "Assistant integration change confirmation: pending not found",
+        { chatMessageId: resolvedChatMessageId, toolCallId },
+      );
+      throw new SafeError("Pending change not found");
+    },
+    onRaceMessageNotFound: () => {
+      throw new SafeError("Chat message not found");
+    },
+  });
+
+  if (reservation.status === "confirmed") {
+    return {
+      success: true,
+      confirmationState: "confirmed" as const,
+      confirmationResult: reservation.value,
+    };
+  }
+
+  const { change } = reservation.lookup.output;
+  const log = logger.with({
+    chatMessageId: reservation.chatMessageId,
+    toolCallId,
+    integration: change.integration,
+    toolName: change.tool,
+  });
+  const updatePart = (outputPatch: Record<string, unknown>) =>
+    persistConfirmedAssistantPart({
+      chatMessageId: reservation.chatMessageId,
+      emailAccountId,
+      logger: log,
+      findPart,
+      buildParts: ({ parts, partIndex }) =>
+        updateAssistantEmailPartOutput({ parts, partIndex, outputPatch }),
+    });
+
+  let content: unknown;
+  try {
+    await assertCanChangeIntegration({
+      integrationName: change.integration,
+      emailAccountId,
+      userId,
+      logger: log,
+    });
+    content = await callMcpTool({
+      emailAccountId,
+      integration: change.integration,
+      toolName: change.tool,
+      args: change.args,
+    });
+  } catch (error) {
+    log.error("Failed to confirm assistant integration change", { error });
+    const confirmationError = getIntegrationChangeErrorMessage(change, error);
+    await updatePart({ confirmationState: "pending", confirmationError }).catch(
+      (updateError) => {
+        log.error("Failed to save why an integration change failed", {
+          error: updateError,
+        });
+      },
+    );
+    throw new SafeError(confirmationError);
+  }
+
+  const confirmationResult = {
+    ...getIntegrationChangeResult(change, content),
+    confirmedAt: new Date().toISOString(),
+  };
+
+  try {
+    await updatePart({
+      confirmationState: "confirmed",
+      confirmationError: undefined,
+      confirmationResult,
+    });
+  } catch (error) {
+    log.error("Failed to persist confirmed assistant integration change", {
+      error,
+    });
+    throw new SafeError(
+      `The change was made in ${change.app}, but this card couldn't be updated. Don't confirm it again.`,
+    );
+  }
+
+  return {
+    success: true,
+    confirmationState: "confirmed" as const,
+    confirmationResult,
+  };
+}
+
 async function executeAssistantEmailAction({
   output,
   emailProvider,
@@ -855,6 +1009,67 @@ function findPendingAssistantForgetMemoryPart({
   }
 
   return null;
+}
+
+function findPendingAssistantIntegrationChangePart({
+  parts,
+  toolCallId,
+}: {
+  parts: unknown;
+  toolCallId: string;
+}) {
+  if (!Array.isArray(parts)) return null;
+
+  for (const [index, part] of parts.entries()) {
+    if (
+      !isRecord(part) ||
+      part.type !== "tool-askIntegrations" ||
+      part.toolCallId !== toolCallId
+    ) {
+      continue;
+    }
+
+    const parsed = pendingIntegrationChangeToolOutputSchema.safeParse(
+      part.output,
+    );
+    if (!parsed.success) continue;
+
+    return { index, output: parsed.data, parts };
+  }
+
+  return null;
+}
+
+function getIntegrationChangeErrorMessage(
+  { app }: PendingIntegrationChangeToolOutput["change"],
+  error: unknown,
+) {
+  if (error instanceof SafeError) return error.message;
+  if (error instanceof McpToolOutcomeUnknownError) {
+    return `${app} didn't respond. Check there before trying again.`;
+  }
+  if (error instanceof McpToolRejectedError) {
+    return error.reason
+      ? `${app} didn't accept this change: ${error.reason}`
+      : `${app} didn't accept this change.`;
+  }
+  return `Couldn't make this change in ${app}. Try again.`;
+}
+
+function getIntegrationChangeResult(
+  { integration, tool }: PendingIntegrationChangeToolOutput["change"],
+  content: unknown,
+) {
+  const spec = getIntegrationToolSpec(integration, tool);
+  if (spec) {
+    const { url, isIncomplete } = spec.parseResult(content);
+    const warning = isIncomplete ? getResultMessage(content) : undefined;
+    return { ...(url && { url }), ...(warning && { warning }) };
+  }
+
+  const app = findIntegration(integration);
+  const url = app && findAppUrl(content, app.url);
+  return url ? { url } : {};
 }
 
 async function findChatMessageForPendingAction({

@@ -5,12 +5,14 @@ import {
   confirmAssistantCreateRuleBody,
   confirmAssistantEmailActionBody,
   confirmAssistantForgetMemoryBody,
+  confirmAssistantIntegrationChangeBody,
   confirmAssistantSaveMemoryBody,
 } from "./assistant-chat.validation";
 import {
   confirmAssistantCreateRuleForAccount,
   confirmAssistantEmailActionForAccount,
   confirmAssistantForgetMemoryForAccount,
+  confirmAssistantIntegrationChangeForAccount,
   confirmAssistantSaveMemoryForAccount,
 } from "./assistant-chat-confirmation";
 
@@ -93,6 +95,25 @@ export const confirmAssistantForgetMemory = actionClient
         toolCallId,
         waitForPersistence: true,
         emailAccountId,
+        logger,
+      }),
+  );
+
+export const confirmAssistantIntegrationChange = actionClient
+  .metadata({ name: "confirmAssistantIntegrationChange" })
+  .inputSchema(confirmAssistantIntegrationChangeBody)
+  .action(
+    async ({
+      ctx: { emailAccountId, userId, logger },
+      parsedInput: { chatId, chatMessageId, toolCallId },
+    }) =>
+      confirmAssistantIntegrationChangeForAccount({
+        chatId,
+        chatMessageId,
+        toolCallId,
+        waitForPersistence: true,
+        emailAccountId,
+        userId,
         logger,
       }),
   );

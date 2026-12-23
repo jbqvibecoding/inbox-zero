@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { messageContextSchema } from "./chat-context-validation";
+import { emailMessageContextSchema } from "./chat-context-validation";
 
 describe("reader email context", () => {
   it("bounds email content and drops attachment metadata before sending it", () => {
     const oversized = "x".repeat(50_000);
-    const context = messageContextSchema.parse({
+    const context = emailMessageContextSchema.parse({
       type: "email",
       message: {
         id: oversized,
@@ -28,7 +28,7 @@ describe("reader email context", () => {
     expect(JSON.stringify(context).length).toBeLessThan(35_000);
   });
   it("keeps astral characters intact at field boundaries", () => {
-    const context = messageContextSchema.parse({
+    const context = emailMessageContextSchema.parse({
       type: "email",
       message: {
         id: "message",

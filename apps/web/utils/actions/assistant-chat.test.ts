@@ -4,6 +4,7 @@ import { createEmailProvider } from "@/utils/email/provider";
 import {
   confirmAssistantEmailAction,
   confirmAssistantForgetMemory,
+  confirmAssistantIntegrationChange,
   confirmAssistantSaveMemory,
 } from "@/utils/actions/assistant-chat";
 import {
@@ -11,10 +12,22 @@ import {
   confirmAssistantForgetMemoryForAccount,
   confirmAssistantSaveMemoryForAccount,
 } from "@/utils/actions/assistant-chat-confirmation";
+import {
+  callMcpTool,
+  McpToolOutcomeUnknownError,
+  McpToolRejectedError,
+} from "@/utils/mcp/call-tool";
 import { createTestLogger } from "@/__tests__/helpers";
 
 vi.mock("@/utils/prisma");
 vi.mock("@/utils/email/provider");
+vi.mock("@/utils/integration-action.server", () => ({
+  isIntegrationActionEnabledForUserId: async () => true,
+}));
+vi.mock("@/utils/mcp/call-tool", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/utils/mcp/call-tool")>()),
+  callMcpTool: vi.fn(),
+}));
 vi.mock("@/utils/auth", () => ({
   auth: vi.fn(async () => ({ user: { id: "u1", email: "owner@example.com" } })),
 }));
@@ -1899,6 +1912,193 @@ describe("confirmAssistantForgetMemory", () => {
     expect(prisma.chatMemory.deleteMany).not.toHaveBeenCalled();
     expect(prisma.chatMessage.updateMany).not.toHaveBeenCalled();
   });
+});
+
+describe("confirmAssistantIntegrationChange", () => {
+  const change = {
+    integration: "linear",
+    app: "Linear",
+    tool: "save_issue",
+    args: { title: "Fix login", team: "team-1" },
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prisma.emailAccount.findUnique.mockResolvedValue({
+      email: "owner@example.com",
+      account: { userId: "u1", provider: "google" },
+    } as never);
+    prisma.user.findUnique.mockResolvedValue({
+      premium: { tier: "PLUS_MONTHLY", stripeSubscriptionStatus: "active" },
+    } as never);
+    prisma.chatMessage.updateMany.mockResolvedValue({ count: 1 });
+    mockConnection("linear", { canWrite: true });
+    mockPart({});
+  });
+
+  it("makes the stored change and links to it", async () => {
+    vi.mocked(callMcpTool).mockResolvedValue([
+      {
+        type: "text",
+        text: JSON.stringify({ url: "https://linear.app/acme/issue/ENG-1" }),
+      },
+    ]);
+
+    const result = await confirm({ args: { title: "Something else" } });
+
+    expect(callMcpTool).toHaveBeenCalledExactlyOnceWith({
+      emailAccountId: "ea_1",
+      integration: "linear",
+      toolName: "save_issue",
+      args: { title: "Fix login", team: "team-1" },
+    });
+    expect(result?.data?.confirmationResult).toMatchObject({
+      url: "https://linear.app/acme/issue/ENG-1",
+    });
+    expect(getSavedOutput()).toMatchObject({
+      confirmationState: "confirmed",
+      confirmationResult: result?.data?.confirmationResult,
+    });
+  });
+
+  it.each([
+    [
+      new McpToolRejectedError("Failed", "Team not found"),
+      "Linear didn't accept this change: Team not found",
+    ],
+    [
+      new McpToolOutcomeUnknownError("Failed"),
+      "Linear didn't respond. Check there before trying again.",
+    ],
+    [new Error("Failed"), "Couldn't make this change in Linear. Try again."],
+  ])("keeps the change ready to confirm and says what went wrong: %s", async (failure, message) => {
+    vi.mocked(callMcpTool).mockRejectedValue(failure);
+
+    const result = await confirm();
+
+    expect(result?.serverError).toBe(message);
+    expect(getSavedOutput()).toMatchObject({
+      confirmationState: "pending",
+      confirmationError: message,
+      change,
+    });
+    expect(getSavedOutput().confirmationProcessingAt).toBeUndefined();
+  });
+
+  it("doesn't make the change once Linear stopped allowing it", async () => {
+    mockConnection("linear", { canWrite: false });
+
+    const result = await confirm();
+
+    expect(result?.serverError).toContain("doesn't allow changes yet");
+    expect(callMcpTool).not.toHaveBeenCalled();
+  });
+
+  it("never makes a change twice", async () => {
+    const confirmationResult = { confirmedAt: "2026-02-23T00:01:00.000Z" };
+    mockPart({ confirmationState: "confirmed", confirmationResult });
+    const confirmed = await confirm();
+    expect(confirmed?.data).toMatchObject({ confirmationResult });
+
+    // Cut off before anyone knew whether it worked
+    mockPart({
+      confirmationState: "processing",
+      confirmationProcessingAt: "2026-02-23T00:01:00.000Z",
+    });
+    const cutOff = await confirm();
+    expect(cutOff?.serverError).toBe(
+      "Already sent. Check Linear to see whether it went through.",
+    );
+
+    expect(callMcpTool).not.toHaveBeenCalled();
+  });
+
+  it("warns against confirming again when only saving the result failed", async () => {
+    vi.mocked(callMcpTool).mockResolvedValue([]);
+    prisma.chatMessage.updateMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockRejectedValue(new Error("Database is down"));
+
+    const result = await confirm();
+
+    expect(result?.serverError).toContain("Don't confirm it again");
+  });
+
+  it("says when Todoist created only some of the tasks", async () => {
+    mockConnection("todoist", { canWrite: false });
+    mockPart({
+      change: {
+        integration: "todoist",
+        app: "Todoist",
+        tool: "add-tasks",
+        args: { tasks: [{ content: "Call Sam" }, { content: "Call Ana" }] },
+      },
+    });
+    vi.mocked(callMcpTool).mockResolvedValue([
+      {
+        type: "text",
+        text: JSON.stringify({
+          tasks: [{ id: "task-1" }],
+          failures: [{ item: "Call Ana", error: "Archived" }],
+        }),
+      },
+      { type: "text", text: "Added tasks: 1/2 successful." },
+    ]);
+
+    const result = await confirm();
+
+    expect(result?.data?.confirmationResult).toMatchObject({
+      url: "https://app.todoist.com/app/task/task-1",
+      warning: "Added tasks: 1/2 successful.",
+    });
+  });
+
+  function confirm(extraInput: object = {}) {
+    return confirmAssistantIntegrationChange("ea_1", {
+      chatId: "chat-1",
+      chatMessageId: "chat-message-1",
+      toolCallId: "tool-1",
+      ...extraInput,
+    });
+  }
+
+  function mockPart(output: object) {
+    prisma.chatMessage.findFirst.mockResolvedValue({
+      id: "chat-message-1",
+      chatId: "chat-1",
+      updatedAt: new Date("2026-02-23T00:00:00.000Z"),
+      parts: [
+        {
+          type: "tool-askIntegrations",
+          toolCallId: "tool-1",
+          state: "output-available",
+          output: {
+            success: true,
+            actionType: "change_integration",
+            requiresConfirmation: true,
+            confirmationState: "pending",
+            summary: "An issue is ready to confirm.",
+            change,
+            ...output,
+          },
+        },
+      ],
+    } as never);
+  }
+
+  function mockConnection(name: string, { canWrite }: { canWrite: boolean }) {
+    prisma.mcpConnection.findMany.mockResolvedValue([
+      { canWrite, integration: { name } },
+    ] as never);
+  }
+
+  function getSavedOutput() {
+    const call = prisma.chatMessage.updateMany.mock.lastCall?.[0];
+    const [part] = call?.data.parts as unknown as [
+      { output: Record<string, unknown> },
+    ];
+    return part.output;
+  }
 });
 
 function buildPendingForgetMemoryPart() {

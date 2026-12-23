@@ -239,6 +239,31 @@ describe("chat route rule freshness persistence", () => {
     );
   });
 
+  it("keeps a meeting's thread about that meeting in later messages", async () => {
+    const context = { type: "meeting", meetingId: "meeting-1" };
+    prisma.chatMessage.findMany.mockResolvedValue([
+      {
+        metadata: { schemaVersion: 1, runId: "run-1", hiddenContext: context },
+      },
+      { metadata: { schemaVersion: 1, runId: "run-1", assistantRun: {} } },
+      { metadata: null },
+    ] as never);
+
+    await POST(createRequest("The second one"), {
+      params: Promise.resolve({}),
+    });
+
+    expect(mockAiProcessAssistantChat).toHaveBeenCalledWith(
+      expect.objectContaining({ context }),
+    );
+    // Saved again, as earlier messages can be compacted away
+    expect(prisma.chatMessage.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        metadata: expect.objectContaining({ hiddenContext: context }),
+      }),
+    });
+  });
+
   it("returns 404 when the email account cannot be loaded", async () => {
     mockGetEmailAccountWithAi.mockResolvedValueOnce(null);
 

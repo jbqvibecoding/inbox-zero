@@ -9,7 +9,11 @@ if (
   throw new Error("Playwright MCP apps transport requires a local emulator");
 }
 
-const apps = [MCP_INTEGRATIONS.todoist, MCP_INTEGRATIONS.linear].map((app) => {
+const apps = [
+  MCP_INTEGRATIONS.todoist,
+  MCP_INTEGRATIONS.linear,
+  MCP_INTEGRATIONS.attio,
+].map((app) => {
   const urls = [app.serverUrl, app.writeAccess?.serverUrl].flatMap((url) =>
     url ? [new URL(url)] : [],
   );

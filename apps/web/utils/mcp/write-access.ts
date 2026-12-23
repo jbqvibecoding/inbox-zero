@@ -46,7 +46,7 @@ export async function assertIntegrationsCanWrite({
 
   for (const name of integrationNames) {
     const app = findIntegration(name);
-    const displayName = app?.displayName ?? name;
+    const displayName = app?.displayName ?? "This app";
     const connection = connections.find(
       (candidate) => candidate.integration.name === name,
     );

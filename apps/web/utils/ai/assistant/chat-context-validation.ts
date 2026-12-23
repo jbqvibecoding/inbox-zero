@@ -94,11 +94,20 @@ export const emailMessageContextSchema = z.object({
   }),
 });
 
+// Only names the meeting. The server reads its notes.
+export const meetingContextSchema = z.object({
+  type: z.literal("meeting"),
+  meetingId: z.string(),
+});
+
 export const messageContextSchema = z.discriminatedUnion("type", [
   fixRuleContextSchema,
   emailMessageContextSchema,
+  meetingContextSchema,
 ]);
 export type MessageContext = z.infer<typeof messageContextSchema>;
+/** Context that shows above the chat input, where the user can remove it. */
+export type EmailContext = Exclude<MessageContext, { type: "meeting" }>;
 
 function boundedString(maxLength: number) {
   return z.string().transform((value) => sliceHead(value, maxLength));

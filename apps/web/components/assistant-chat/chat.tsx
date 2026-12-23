@@ -35,7 +35,7 @@ import { markChatReadAction } from "@/utils/actions/chat";
 import { ONE_MINUTE_MS } from "@/utils/date";
 import { randomUuid } from "@/utils/uuid";
 import { extractNameFromEmail } from "@/utils/email";
-import type { MessageContext } from "@/utils/ai/assistant/chat-context-validation";
+import type { EmailContext } from "@/utils/ai/assistant/chat-context-validation";
 import { VoiceInput } from "@/components/voice/VoiceInput";
 import { liveHistoryFromUiMessages } from "@/utils/voice/live-history";
 
@@ -501,7 +501,7 @@ function ChatContextChip({
   context,
   onRemove,
 }: {
-  context: MessageContext;
+  context: EmailContext;
   onRemove: () => void;
 }) {
   const { subject, from } = context.message.headers;

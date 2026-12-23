@@ -1,5 +1,6 @@
 import { StreamableHTTPError } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
+import { serializeError } from "serialize-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
 
@@ -35,7 +36,11 @@ vi.mock("@/utils/mcp/transport", () => ({
   createMcpTransport: () => ({ close: mockTransportClose }),
 }));
 
-import { callMcpTool, McpToolOutcomeUnknownError } from "@/utils/mcp/call-tool";
+import {
+  callMcpTool,
+  McpToolOutcomeUnknownError,
+  McpToolRejectedError,
+} from "@/utils/mcp/call-tool";
 
 describe("callMcpTool", () => {
   beforeEach(() => {
@@ -44,7 +49,7 @@ describe("callMcpTool", () => {
     mockCallTool.mockResolvedValue({ content: [] });
   });
 
-  it("does not expose remote tool error content", async () => {
+  it("keeps the app's error text out of what gets logged", async () => {
     mockCallTool.mockResolvedValue({
       isError: true,
       content: [
@@ -58,7 +63,11 @@ describe("callMcpTool", () => {
     const error = await addTask();
 
     expect(error).toEqual(new Error("Failed to call todoist tool add-tasks"));
-    expect(error.message).not.toContain("private email");
+    expect(error).toHaveProperty(
+      "reason",
+      "Task title copied from a private email",
+    );
+    expect(JSON.stringify(serializeError(error))).not.toContain("private");
     expect(mockClientClose).toHaveBeenCalledOnce();
     expect(mockTransportClose).toHaveBeenCalledOnce();
   });
@@ -73,7 +82,12 @@ describe("callMcpTool", () => {
       });
 
     answer({ tasks: [], failures: [{ item: "Call Sam", error: "Archived" }] });
-    await expect(addTask()).resolves.toBeInstanceOf(Error);
+    const error = await addTask();
+    expect(error).toBeInstanceOf(McpToolRejectedError);
+    expect(error).toHaveProperty(
+      "reason",
+      "Added tasks to projects: 0/1 successful.",
+    );
 
     answer({ tasks: [{ id: "6XR4GqQQCW6Gv9h4" }], failures: [] });
     await expect(addTask()).resolves.not.toBeInstanceOf(Error);
@@ -96,10 +110,7 @@ describe("callMcpTool", () => {
   ])("knows nothing changed when %s", async (_name, failure) => {
     mockCallTool.mockRejectedValue(failure);
 
-    const error = await addTask();
-
-    expect(error).toBeInstanceOf(Error);
-    expect(error).not.toBeInstanceOf(McpToolOutcomeUnknownError);
+    await expect(addTask()).resolves.toBeInstanceOf(McpToolRejectedError);
   });
 
   it("knows nothing changed when it can't connect", async () => {

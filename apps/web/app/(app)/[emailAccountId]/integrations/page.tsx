@@ -120,9 +120,10 @@ function Capabilities() {
             </FeatureIcon>
           </ItemMedia>
           <ItemContent>
-            <ItemTitle>Rule actions</ItemTitle>
+            <ItemTitle>Tasks and updates</ItemTitle>
             <ItemDescription>
-              Rules can write back, like adding a Todoist task.
+              Chat, rules, and meetings can write back, like creating a Linear
+              issue.
             </ItemDescription>
           </ItemContent>
         </Item>

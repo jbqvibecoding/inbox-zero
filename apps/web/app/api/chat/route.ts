@@ -32,6 +32,7 @@ import { getChatName } from "@/utils/chat/chat-name";
 import { REDACTED_TEXT } from "@/utils/chat/soft-delete";
 import {
   buildUserChatMessageMetadata,
+  getMeetingContextOfThread,
   mapUiMessagesToChatMessageRows,
   type AssistantChatRunMetadata,
 } from "@/app/api/chat/chat-message-persistence";
@@ -148,7 +149,8 @@ export const POST = withEmailAccount("chat", async (request) => {
     latestCompaction,
   });
   const chatHasHistory = previousMessages.length > 0 || !!latestCompaction;
-  const { message, context, inlineActions } = data;
+  const { message, inlineActions } = data;
+  const context = data.context ?? getMeetingContextOfThread(previousMessages);
   const chatRunId = crypto.randomUUID();
   const runLogger = request.logger.with({ chatId: chat.id, chatRunId });
 

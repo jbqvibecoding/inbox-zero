@@ -1,6 +1,7 @@
 import { createMCPClient } from "@ai-sdk/mcp";
 import {
   CUSTOM_INTEGRATION_PREFIX,
+  type ResolvedMcpIntegration,
   resolveMcpIntegration,
 } from "@/utils/mcp/resolve-integration";
 import prisma from "@/utils/prisma";
@@ -10,32 +11,54 @@ import { getMcpServerConnection } from "@/utils/mcp/server-connection";
 import { isValidMcpToolName } from "@/utils/mcp/tool-name";
 
 type MCPClient = Awaited<ReturnType<typeof createMCPClient>>;
+type MCPTool = Awaited<ReturnType<MCPClient["tools"]>>[string];
 
 export type MCPToolsResult = {
   tools: Record<string, unknown>;
+  unavailableApps: string[]; // Connected, but they couldn't be reached
   cleanup: () => Promise<void>;
 };
 
+/** A change an agent wants to make in one of the user's apps. */
+export type PreparedMcpWrite = {
+  integration: string;
+  app: string; // The integration's name for the user
+  tool: string;
+  args: Record<string, unknown>;
+};
+
+type PrepareWrite = (write: PreparedMcpWrite) => string;
+
+const CONNECT_TIMEOUT_MS = 20_000;
+
 export async function createMcpToolsForAgent(
   emailAccountId: string,
-  { reservedToolNames = [] }: { reservedToolNames?: string[] } = {},
+  {
+    reservedToolNames = [],
+    prepareWrite,
+    abortSignal,
+  }: {
+    reservedToolNames?: string[];
+    // For an agent whose changes the user confirms. It also gets the tools that
+    // make changes, but calling one only calls this. The text goes to the model.
+    prepareWrite?: PrepareWrite;
+    abortSignal?: AbortSignal;
+  } = {},
 ): Promise<MCPToolsResult> {
   const logger = createScopedLogger("ai-mcp-tools").with({ emailAccountId });
 
   try {
+    const enabledReadTools = { isEnabled: true, isWrite: false };
     const connections = await prisma.mcpConnection.findMany({
       where: {
         emailAccountId,
         isActive: true,
-        tools: {
-          some: {
-            isEnabled: true,
-            isWrite: false,
-          },
-        },
+        // An app can have tools to make changes but none to read
+        ...(prepareWrite ? {} : { tools: { some: enabledReadTools } }),
       },
       select: {
         id: true,
+        canWrite: true,
         integration: {
           select: {
             id: true,
@@ -43,7 +66,7 @@ export async function createMcpToolsForAgent(
           },
         },
         tools: {
-          where: { isEnabled: true, isWrite: false },
+          where: enabledReadTools,
           select: {
             name: true,
           },
@@ -54,66 +77,87 @@ export async function createMcpToolsForAgent(
     if (connections.length === 0) {
       return {
         tools: {},
+        unavailableApps: [],
         cleanup: async () => {},
       };
     }
 
     const clients: MCPClient[] = [];
+    const unavailableApps: string[] = [];
 
-    const toolsByIntegration: Map<
-      string,
-      { toolPrefix: string; tools: Record<string, unknown> }
-    > = new Map();
-
-    for (const connection of connections) {
-      const integration = connection.integration;
-      const integrationConfig = await resolveMcpIntegration({
-        name: integration.name,
-        emailAccountId,
-      });
-
-      if (!integrationConfig) {
-        logger.warn("Integration config not found", {
-          integration: integration.name,
+    const loadedApps = await Promise.all(
+      connections.map(async (connection) => {
+        const { integration } = connection;
+        const integrationConfig = await resolveMcpIntegration({
+          name: integration.name,
+          emailAccountId,
+          canWrite: connection.canWrite,
         });
-        continue;
-      }
 
-      try {
-        const transport = createMcpTransport(
-          await getMcpServerConnection(integrationConfig, emailAccountId),
-        );
+        if (!integrationConfig) {
+          logger.warn("Integration config not found", {
+            integration: integration.name,
+          });
+          return;
+        }
 
-        const mcpClient = await createMCPClient({ transport });
-        clients.push(mcpClient);
+        const readToolNames = connection.tools.map((tool) => tool.name);
+        const writeToolNames: string[] = [];
+        if (prepareWrite) {
+          readToolNames.push(...(integrationConfig.chatReadTools ?? []));
+          writeToolNames.push(...(integrationConfig.writeTools ?? []));
+        }
+        if (!readToolNames.length && !writeToolNames.length) return;
 
-        const mcpTools = await mcpClient.tools();
+        try {
+          const transport = createMcpTransport(
+            await getMcpServerConnection(integrationConfig, emailAccountId),
+          );
 
-        // Filter to only enabled tools
-        const enabledToolNames = connection.tools.map((tool) => tool.name);
-        const filteredTools = Object.fromEntries(
-          Object.entries(mcpTools).filter(([toolName]) =>
-            enabledToolNames.includes(toolName),
-          ),
-        );
+          const signal = AbortSignal.any([
+            AbortSignal.timeout(CONNECT_TIMEOUT_MS),
+            ...(abortSignal ? [abortSignal] : []),
+          ]);
+          const mcpClient = await createMCPClient({
+            transport,
+            initializationOptions: { signal },
+          });
+          clients.push(mcpClient);
 
-        toolsByIntegration.set(integration.id, {
-          // Custom names carry a 32-char id; a short slice keeps prefixed tool
-          // names within provider length limits
-          toolPrefix: integrationConfig.isCustom
-            ? integration.name.slice(0, CUSTOM_INTEGRATION_PREFIX.length + 8)
-            : integration.name,
-          tools: filteredTools,
-        });
-      } catch (error) {
-        logger.error("Failed to create MCP client for integration", {
-          error,
-          integration: integration.name,
-        });
-        // Continue with other integrations
-      }
-    }
+          const mcpTools = await Promise.race([
+            mcpClient.tools(),
+            rejectOnAbort(signal),
+          ]);
 
+          return {
+            integrationId: integration.id,
+            // Custom names carry a 32-char id; a short slice keeps prefixed tool
+            // names within provider length limits
+            toolPrefix: integrationConfig.isCustom
+              ? integration.name.slice(0, CUSTOM_INTEGRATION_PREFIX.length + 8)
+              : integration.name,
+            tools: selectTools({
+              mcpTools,
+              readToolNames,
+              writeToolNames,
+              integration: integrationConfig,
+              prepareWrite,
+            }),
+          };
+        } catch (error) {
+          logger.error("Failed to create MCP client for integration", {
+            error,
+            integration: integration.name,
+          });
+          // Continue with other integrations
+          unavailableApps.push(integrationConfig.displayName);
+        }
+      }),
+    );
+
+    const toolsByIntegration = new Map(
+      loadedApps.flatMap((app) => (app ? [[app.integrationId, app]] : [])),
+    );
     const allTools = mergeToolsWithConflictResolution(
       toolsByIntegration,
       reservedToolNames,
@@ -122,6 +166,7 @@ export async function createMcpToolsForAgent(
 
     return {
       tools: allTools,
+      unavailableApps,
       cleanup: async () => {
         await Promise.all(
           clients.map(async (client) => {
@@ -138,9 +183,68 @@ export async function createMcpToolsForAgent(
     logger.error("Failed to create MCP tools for agent", { error });
     return {
       tools: {},
+      unavailableApps: [],
       cleanup: async () => {},
     };
   }
+}
+
+function selectTools({
+  mcpTools,
+  readToolNames,
+  writeToolNames,
+  integration,
+  prepareWrite,
+}: {
+  mcpTools: Record<string, MCPTool>;
+  readToolNames: string[];
+  writeToolNames: string[];
+  integration: ResolvedMcpIntegration;
+  prepareWrite: PrepareWrite | undefined;
+}): Record<string, unknown> {
+  const tools: Record<string, unknown> = {};
+
+  for (const [toolName, mcpTool] of Object.entries(mcpTools)) {
+    const isWriteTool = writeToolNames.includes(toolName);
+    if (!isWriteTool && !readToolNames.includes(toolName)) continue;
+
+    // Nothing says which tools of a user's own server make changes, so all but
+    // the ones it marks as read-only count as if they do
+    const canChangeData =
+      isWriteTool || (integration.isCustom && !isMarkedReadOnly(mcpTool));
+
+    tools[toolName] =
+      prepareWrite && canChangeData
+        ? {
+            ...mcpTool,
+            execute: async (args: Record<string, unknown>) =>
+              prepareWrite({
+                integration: integration.name,
+                app: integration.displayName,
+                tool: toolName,
+                args,
+              }),
+          }
+        : mcpTool;
+  }
+
+  return tools;
+}
+
+function isMarkedReadOnly(mcpTool: MCPTool) {
+  const annotations = mcpTool.metadata?.annotations as
+    | { readOnlyHint?: boolean }
+    | undefined;
+  return annotations?.readOnlyHint === true;
+}
+
+function rejectOnAbort(signal: AbortSignal) {
+  return new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    signal.addEventListener("abort", () => reject(signal.reason), {
+      once: true,
+    });
+  });
 }
 
 /**

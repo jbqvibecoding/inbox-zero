@@ -3,6 +3,7 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { AssistantInlineEmailResponse } from "@/components/assistant-chat/assistant-inline-email-response";
+import { PendingIntegrationChangeCard } from "@/components/assistant-chat/integration-change-card";
 import {
   Reasoning,
   ReasoningContent,
@@ -34,6 +35,7 @@ import {
 import type { ChatMessage } from "@/components/assistant-chat/types";
 import type { ThreadLookup } from "@/components/assistant-chat/tools";
 import { formatToolLabel } from "@/components/assistant-chat/tool-label";
+import { pendingIntegrationChangeToolOutputSchema } from "@/utils/actions/assistant-chat.validation";
 import {
   isManageInboxAction,
   type ManageInboxAction,
@@ -787,6 +789,28 @@ export function MessagePart({
         />
       );
     }
+  }
+
+  if (part.type === "tool-askIntegrations") {
+    return renderToolStatus({
+      part,
+      loadingText: "Checking your connected apps...",
+      renderSuccess: ({ toolCallId, output }) => {
+        const change =
+          pendingIntegrationChangeToolOutputSchema.safeParse(output).data;
+        return change ? (
+          <PendingIntegrationChangeCard
+            key={toolCallId}
+            output={change}
+            chatMessageId={messageId}
+            toolCallId={toolCallId}
+            disableConfirm={disableConfirm || !isPersistedMessage}
+          />
+        ) : (
+          <BasicToolInfo key={toolCallId} text="Checked your connected apps" />
+        );
+      },
+    });
   }
 
   if (part.type === "tool-searchMemories") {

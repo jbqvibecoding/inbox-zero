@@ -1,3 +1,5 @@
+import { Client as McpClient } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { Client } from "pg";
 
 // Apps served by scripts/mcp-apps-emulator.ts
@@ -7,6 +9,10 @@ const APPS = {
     { name: "list_teams", isWrite: false },
     { name: "list_issues", isWrite: false },
     { name: "save_issue", isWrite: true },
+  ],
+  attio: [
+    { name: "search-records", isWrite: false },
+    { name: "create-note", isWrite: true },
   ],
 };
 
@@ -78,6 +84,23 @@ export async function disconnectMcpApp(emailAccountId: string, app: AppName) {
       [getIntegrationId(app)],
     );
   });
+}
+
+/** The issues in the emulated Linear, including ones from other tests. */
+export async function getLinearIssues(): Promise<{ title?: string }[]> {
+  const client = new McpClient({ name: "playwright", version: "1.0.0" });
+  await client.connect(
+    new StreamableHTTPClientTransport(
+      new URL("/linear/mcp", process.env.PLAYWRIGHT_MCP_APPS_BASE_URL),
+    ),
+  );
+  try {
+    const { content } = await client.callTool({ name: "list_issues" });
+    const [{ text }] = content as [{ text: string }];
+    return JSON.parse(text).issues;
+  } finally {
+    await client.close();
+  }
 }
 
 function getIntegrationId(app: AppName) {

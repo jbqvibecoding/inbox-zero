@@ -11,6 +11,11 @@ describe("findAppUrl", () => {
     expect(findAppUrl(json(value), "linear.app")).toBe(ISSUE_URL);
   });
 
+  it("reads the link of an Attio record", () => {
+    const url = "https://app.attio.com/acme/company/record-1";
+    expect(findAppUrl(json({ web_url: url }), "attio.com")).toBe(url);
+  });
+
   it("reads the link from plain text", () => {
     expect(findAppUrl(text(`Created ENG-1: ${ISSUE_URL}.`), "linear.app")).toBe(
       ISSUE_URL,

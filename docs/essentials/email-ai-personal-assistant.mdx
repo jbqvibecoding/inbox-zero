@@ -62,10 +62,13 @@ A rule can contain multiple actions. Available actions can vary by email provide
 - Mark as spam
 - Add to digest
 - Call webhook
-- Add Todoist task (requires a connected Todoist integration). Leave the task and description blank and the AI writes them from each matching email, or type your own wording to use it as-is.
+- Add Todoist task (requires a connected Todoist integration)
+- Create Linear issue (requires Linear [with changes allowed](/essentials/context-integrations#allow-changes-in-linear)). Choose the team that gets the issues.
 - Notify in a connected Slack, Teams, or Telegram account
 - Deliver a draft reply to a connected messaging account for review
 - Notify the sender
+
+For Todoist tasks and Linear issues, leave the title and description blank and the AI writes them from each matching email, or type your own wording to use it as-is.
 
 See [Email Digest](/essentials/email-digest), [Call Webhook](/essentials/call-webhook), and [Delayed Actions](/essentials/delayed-actions) for actions that need additional configuration.
 
@@ -87,7 +90,7 @@ Supported actions can run after a delay instead of immediately. Open the action'
 
 ### Ask Me First
 
-Replies, sent emails, forwards, webhooks, and integration actions can wait for your approval instead of running automatically. Open the action's **More options** menu and choose **Ask me first**. The rule editor recommends it for high-risk actions, such as one where the AI writes the whole message or chooses who receives it.
+Replies, sent emails, forwards, webhooks, and integration actions can wait for your approval instead of running automatically. Open the action's **More options** menu and choose **Ask me first**. The rule editor recommends it for high-risk actions, such as one where the AI writes the whole message or chooses who receives it. **Create Linear issue** asks first unless you turn it off.
 
 When the rule matches, its other actions run as usual. The action that asks first waits in the [Approvals tab](https://www.getinboxzero.com/automation?tab=approvals) with the email, the rule, and exactly what will run. **Approve** runs it once and **Reject** discards it. An action that waits more than 7 days expires without running, and a reply is not sent if you have already replied in that thread. In History, an approved action that then failed shows **Approved · failed**.
 

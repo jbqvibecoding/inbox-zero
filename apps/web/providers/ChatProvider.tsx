@@ -21,7 +21,10 @@ import { useChatMessages } from "@/hooks/useChatMessages";
 import { useChats } from "@/hooks/useChats";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import { EMAIL_ACCOUNT_HEADER } from "@/utils/config";
-import type { MessageContext } from "@/utils/ai/assistant/chat-context-validation";
+import type {
+  EmailContext,
+  MessageContext,
+} from "@/utils/ai/assistant/chat-context-validation";
 import { InlineEmailActionProvider } from "@/components/assistant-chat/inline-email-action-context";
 import {
   mergeInlineEmailActions,
@@ -62,6 +65,7 @@ type PendingChatRequest = {
 type QueuedMessage = {
   chatId: string;
   text: string;
+  context?: MessageContext;
   resolve: () => void;
   reject: (error: unknown) => void;
 };
@@ -83,13 +87,13 @@ type ChatContextType = {
   setChatId: (chatId: string | null) => void;
   setNewChat: () => void;
   /** Opens a new thread and sends its first message. */
-  startThread: (text: string) => Promise<void>;
+  startThread: (text: string, context?: MessageContext) => Promise<void>;
   submitTextMessage: (text: string) => Promise<void>;
   handleSubmit: () => void;
   stop: () => Promise<void>;
-  context: MessageContext | null;
-  setContext: (context: MessageContext | null) => void;
-  setAmbientContext: (context: MessageContext | null) => void;
+  context: EmailContext | null;
+  setContext: (context: EmailContext | null) => void;
+  setAmbientContext: (context: EmailContext | null) => void;
   attachments: Attachment[];
   setAttachments: React.Dispatch<React.SetStateAction<Attachment[]>>;
 };
@@ -111,8 +115,8 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   } = useChats(shouldLoadChats);
   const mainChatId = chats?.mainChatId ?? null;
   const chatId = threadId ?? mainChatId;
-  const [context, setContext] = useState<MessageContext | null>(null);
-  const [ambientContext, setAmbientContext] = useState<MessageContext | null>(
+  const [context, setContext] = useState<EmailContext | null>(null);
+  const [ambientContext, setAmbientContext] = useState<EmailContext | null>(
     null,
   );
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -178,9 +182,10 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     null,
   );
   const startThread = useCallback(
-    (text: string) =>
+    (text: string, context?: MessageContext) =>
       new Promise<void>((resolve, reject) => {
-        setQueuedMessage({ chatId: openNewThread(), text, resolve, reject });
+        const chatId = openNewThread();
+        setQueuedMessage({ chatId, text, context, resolve, reject });
       }),
     [openNewThread],
   );
@@ -396,13 +401,13 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       (isLoadingMessages || !!data?.messages.length)
     : !chatsError;
 
-  const setDisplayedContext = useCallback((next: MessageContext | null) => {
+  const setDisplayedContext = useCallback((next: EmailContext | null) => {
     setContext(next);
     if (!next) setAmbientContext(null);
   }, []);
 
   const sendMessageParts = useCallback(
-    (parts: ChatMessagePart[]) => {
+    (parts: ChatMessagePart[], threadContext?: MessageContext) => {
       const textLength = getChatTextLength(parts);
       const attachmentCount = parts.filter(
         (part) => part.type === "file",
@@ -428,7 +433,7 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
       interruptedRef.current = false;
 
       const requestChatId = chatId ?? chat.id;
-      const requestContext = context ?? ambientContext;
+      const requestContext = threadContext ?? context ?? ambientContext;
       const request: PendingChatRequest = {
         attachmentCount,
         chatId: requestChatId,
@@ -477,8 +482,9 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!queuedMessage || chat.id !== queuedMessage.chatId) return;
 
-    const { text, resolve, reject } = queuedMessage;
-    const send = async () => sendMessageParts([{ type: "text", text }]);
+    const { text, context: threadContext, resolve, reject } = queuedMessage;
+    const send = async () =>
+      sendMessageParts([{ type: "text", text }], threadContext);
     setQueuedMessage(null);
     send().then(resolve, reject);
   }, [chat.id, queuedMessage, sendMessageParts]);

@@ -31,6 +31,7 @@ const assistantWriteToolNames = new Set([
   "updateAssistantSettings",
   "saveMemory",
   "forgetMemory",
+  "askIntegrations",
   "addToKnowledgeBase",
 ]);
 

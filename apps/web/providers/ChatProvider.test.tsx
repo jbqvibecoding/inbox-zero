@@ -6,7 +6,7 @@ import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/components/assistant-chat/types";
 import { ASSISTANT_CHAT_MAX_TEXT_LENGTH } from "@/utils/actions/assistant-chat.validation";
-import type { MessageContext } from "@/utils/ai/assistant/chat-context-validation";
+import type { EmailContext } from "@/utils/ai/assistant/chat-context-validation";
 import { EMAIL_ACCOUNT_HEADER } from "@/utils/config";
 import { ChatProvider, useChat } from "./ChatProvider";
 
@@ -270,6 +270,22 @@ describe("ChatProvider", () => {
     expect(isMainChat).toBe(false);
     expect(chatState.sentUnderIds).toEqual([chatId]);
     expect(mockSendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends a thread's context with its first message, without showing it", async () => {
+    const { getContext } = renderWithContext();
+    const context = { type: "meeting", meetingId: "meeting-1" } as const;
+
+    let sent: Promise<void> | undefined;
+    await act(async () => {
+      sent = getContext().startThread("Add a note about this meeting", context);
+    });
+    await sent;
+
+    expect(getContext().context).toBeNull();
+    expect(mockSendMessage).toHaveBeenCalledExactlyOnceWith(expect.anything(), {
+      body: { context },
+    });
   });
 
   it("rejects when a new thread's first message can't be sent", async () => {
@@ -574,7 +590,7 @@ describe("ChatProvider", () => {
           date: "",
         },
       },
-    } satisfies MessageContext;
+    } satisfies EmailContext;
     act(() => current?.setAmbientContext(email));
     expect(current?.context).toEqual(email);
     await act(async () => {
@@ -895,7 +911,7 @@ function renderWithContext() {
   };
 }
 
-function buildFixRuleContext(threadId: string): MessageContext {
+function buildFixRuleContext(threadId: string): EmailContext {
   return {
     type: "fix-rule",
     message: {

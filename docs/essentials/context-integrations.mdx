@@ -1,6 +1,6 @@
 ---
 title: 'Context Integrations'
-description: 'Connect read-oriented business tools so drafts and meeting briefs can use relevant external context.'
+description: 'Connect the tools you already use, so the assistant can look things up in them and prepare changes there.'
 icon: 'plug'
 ---
 
@@ -10,7 +10,7 @@ Context Integrations are in Early Access.
 
 Context Integrations let Inbox Zero look up relevant information in connected services while preparing email drafts and meeting briefs. For example, the assistant may search for a sender in a CRM, fetch a Notion page, or check billing information in Stripe before it writes.
 
-They are context sources, not general workflow automations.
+You can also ask about your connected apps in [AI Chat](/essentials/ai-chat), and have the assistant [make changes](#make-changes-in-your-apps) in Linear, Todoist, and Attio.
 
 ## Requirements
 
@@ -21,11 +21,11 @@ They are context sources, not general workflow automations.
 
 - **Notion**: search and fetch approved Notion content.
 - **Stripe**: look up customers, invoices, subscriptions, and other billing data.
-- **Linear**: look up issues, projects, and other workspace data (read-only access).
-- **Attio**: look up people, companies, deals, notes, and tasks in your CRM.
+- **Linear**: look up issues, projects, and other workspace data. Access is read-only until you [allow changes](#allow-changes-in-linear); after that, Inbox Zero can also create and update issues.
+- **Attio**: look up people, companies, deals, notes, and tasks in your CRM, add notes and tasks, and update records.
 - **Intercom**: look up conversations, contacts, companies, and Help Center articles.
 - **Monday.com**: look up boards, board items, and workspaces.
-- **Todoist**: write-only — adds tasks via the "Add Todoist task" rule action. Leave the task and description blank and the AI writes them from each matching email; fill them in to use your own wording. It is not used for drafting context.
+- **Todoist**: add tasks, and look up your projects and tasks in chat. It is not used for drafting context.
 - **HubSpot, Salesforce, Airtable, Google Sheets, Slack, Asana, ClickUp, Jira, Zendesk, QuickBooks, and Calendly**: look up records such as contacts, deals, tickets, tasks, and invoices. These connections are hosted by Composio, and each one exposes a curated set of read-only lookups.
 - **Pipedream**: connect read-oriented tools from hundreds of other apps through a Pipedream account.
 
@@ -44,10 +44,30 @@ For email drafting, Inbox Zero searches enabled tools for information related to
 
 An integration may return stale, incomplete, or incorrectly matched information, so double-check consequential facts such as prices and payment state before sending a draft.
 
+In [AI Chat](/essentials/ai-chat), ask in plain words, such as "Which Linear issues mention Acme?" or "What's due in Todoist this week?" The assistant looks things up right away.
+
+## Make changes in your apps
+
+There are three ways to make changes:
+
+- **In chat**: ask for a change, such as "Create a Linear issue for this bug" or "Add a note to Acme in Attio." The assistant prepares it and shows a card with every detail. Nothing is written until you select **Confirm**. If you ask from Slack, Microsoft Teams, Telegram, or email, confirm it in the Inbox Zero app.
+- **From a rule**: the **Add Todoist task** and **Create Linear issue** [actions](/essentials/email-ai-personal-assistant#actions) run for each matching email. New Linear actions wait for your approval unless you turn off [Ask me first](/essentials/email-ai-personal-assistant#ask-me-first).
+- **From a recorded meeting**: [turn action items into tasks](/essentials/meeting-recorder#turn-action-items-into-tasks) in Linear or Todoist, or [log the meeting to Attio](/essentials/meeting-recorder#log-a-meeting-to-your-crm).
+
+The other built-in apps are for lookups only. For an MCP server you added yourself, the assistant asks you to confirm every tool that the server doesn't mark as read-only.
+
+If an app stops responding while a change is being made, Inbox Zero can't tell whether it went through. Check the app before you try again.
+
+### Allow changes in Linear
+
+Linear starts with read-only access. To let Inbox Zero create and update issues, select **Allow changes** in the Linear row on the **Integrations** page and approve access on Linear's screen. If you cancel, Linear stays connected with read-only access.
+
+When you connect Linear from a rule or from a recorded meeting, Inbox Zero asks for this access right away.
+
 ## Safety and access control
 
 - Enable the smallest set of tools needed for your workflow.
-- Prefer read-only tools. Do not enable tools that create, update, or delete data merely because their provider makes them available.
+- On an MCP server you added yourself, prefer read-only tools. Email drafts and meeting briefs can use every tool you turn on there, and they don't ask you to confirm.
 - Provider authorization controls which workspaces and records Inbox Zero can access; tool switches control which of those capabilities the assistant may call.
 - Disconnecting removes the connection from Inbox Zero. It does not delete data in the external service.
 - Pausing an integration from its row menu keeps the connection and your tool settings but stops its tools from being used until you resume it.

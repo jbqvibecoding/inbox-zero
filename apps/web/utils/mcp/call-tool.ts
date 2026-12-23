@@ -9,6 +9,7 @@ import {
   getIntegrationRemoteSelectTools,
   getIntegrationToolSpec,
 } from "@/utils/mcp/tool-specs";
+import { getResultMessage } from "@/utils/mcp/tool-result";
 import { createMcpTransport } from "@/utils/mcp/transport";
 import { getMcpServerConnection } from "@/utils/mcp/server-connection";
 import prisma from "@/utils/prisma";
@@ -18,6 +19,22 @@ const logger = createScopedLogger("mcp-call-tool");
 
 /** The app may have made the change, for example before it stopped answering. */
 export class McpToolOutcomeUnknownError extends Error {}
+
+/** The app answered that it didn't make the change. */
+export class McpToolRejectedError extends Error {
+  // Private because errors are logged, and this can quote the user's data
+  readonly #reason: string | undefined;
+
+  constructor(message: string, reason: string | undefined) {
+    super(message);
+    this.#reason = reason;
+  }
+
+  /** The app's own explanation, if it gave one. */
+  get reason() {
+    return this.#reason;
+  }
+}
 
 export async function callMcpTool({
   emailAccountId,
@@ -49,13 +66,17 @@ export async function callMcpTool({
     version: "1.0.0",
   });
   let isOutcomeUnknown = false;
+  let isRejected = false;
+  let rejectionReason: string | undefined;
 
   try {
     await client.connect(transport);
     const result = await client
       .callTool({ name: toolName, arguments: args })
       .catch((error) => {
-        isOutcomeUnknown = !isRejection(error);
+        isRejected = isRejection(error);
+        isOutcomeUnknown = !isRejected;
+        if (error instanceof McpError) rejectionReason = error.message;
         throw error;
       });
 
@@ -64,6 +85,8 @@ export async function callMcpTool({
       result.isError ||
       spec?.parseResult(result.content).isCreated === false
     ) {
+      isRejected = true;
+      rejectionReason = getResultMessage(result.content);
       throw new Error("MCP tool returned an error");
     }
 
@@ -80,9 +103,9 @@ export async function callMcpTool({
     logger.trace("MCP tool call failure details", () => ({ error }));
 
     const message = `Failed to call ${integrationName} tool ${toolName}`;
-    throw isOutcomeUnknown
-      ? new McpToolOutcomeUnknownError(message)
-      : new Error(message);
+    if (isOutcomeUnknown) throw new McpToolOutcomeUnknownError(message);
+    if (isRejected) throw new McpToolRejectedError(message, rejectionReason);
+    throw new Error(message);
   } finally {
     await client.close();
     await transport.close();

@@ -76,8 +76,12 @@ export type IntegrationToolSpec = {
   llmDescription: string; // describes the action to the rule-writing LLM
   args: readonly IntegrationArgSpec[];
   buildPayload: (resolved: Record<string, string>) => Record<string, unknown>;
-  // A tool can answer normally without having created anything
-  parseResult: (content: unknown) => { isCreated: boolean; url?: string };
+  // A tool can answer normally without having created anything, or not all of it
+  parseResult: (content: unknown) => {
+    isCreated: boolean;
+    isIncomplete?: boolean;
+    url?: string;
+  };
 };
 
 // Todoist's virtual inbox: always selectable, even before projects load.
@@ -182,9 +186,11 @@ const todoistAddTasksSpec: IntegrationToolSpec = {
       .map((value) => todoistResultSchema.safeParse(value).data)
       .find((value) => !!value);
     const task = result?.tasks[0];
+    const hasFailures = !!result?.failures?.length;
 
     return {
-      isCreated: !!task || !result?.failures?.length,
+      isCreated: !!task || !hasFailures,
+      isIncomplete: hasFailures,
       url:
         task &&
         `https://app.todoist.com/app/task/${encodeURIComponent(task.id)}`,

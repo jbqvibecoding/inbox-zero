@@ -31,6 +31,7 @@ import type {
   SearchMemoriesTool,
 } from "@/utils/ai/assistant/chat-memory-tools";
 import type { GetCalendarEventsTool } from "@/utils/ai/assistant/chat-calendar-tools";
+import type { AskIntegrationsTool } from "@/utils/ai/assistant/chat-integration-tools";
 import type { RoutineRunData } from "@/utils/automation-jobs/thread";
 
 export type ChatTools = {
@@ -61,6 +62,7 @@ export type ChatTools = {
   replyEmail: ReplyEmailTool;
   forwardEmail: ForwardEmailTool;
   getCalendarEvents: GetCalendarEventsTool;
+  askIntegrations: AskIntegrationsTool;
   readAttachment: ReadAttachmentTool;
 };
 
