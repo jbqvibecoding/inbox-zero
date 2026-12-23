@@ -63,11 +63,13 @@ describe("deleteMeetingNotesAction", () => {
 
   it("clears the summary and deletes the recording atomically", async () => {
     const clearMeeting = Promise.resolve({}) as never;
+    const deleteTasks = Promise.resolve({}) as never;
     const deleteRecording = Promise.resolve({}) as never;
     prisma.meeting.findFirst.mockResolvedValue({
       recordingId: "recording-1",
     } as never);
     prisma.meeting.update.mockReturnValue(clearMeeting);
+    prisma.meetingTask.deleteMany.mockReturnValue(deleteTasks);
     prisma.meetingRecording.delete.mockReturnValue(deleteRecording);
 
     const result = await deleteMeetingNotesAction(EMAIL_ACCOUNT_ID, {
@@ -90,11 +92,15 @@ describe("deleteMeetingNotesAction", () => {
       },
       data: { recordingId: null, summary: Prisma.DbNull },
     });
+    expect(prisma.meetingTask.deleteMany).toHaveBeenCalledWith({
+      where: { meetingId: "meeting-1" },
+    });
     expect(prisma.meetingRecording.delete).toHaveBeenCalledWith({
       where: { id: "recording-1" },
     });
     expect(prisma.$transaction).toHaveBeenCalledWith([
       clearMeeting,
+      deleteTasks,
       deleteRecording,
     ]);
     expect(result?.serverError).toBeUndefined();

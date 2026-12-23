@@ -1265,15 +1265,10 @@ function IntegrationArgField({
   error?: string;
 }) {
   const {
-    data: optionsData,
+    options: remoteOptions,
     isLoading: optionsLoading,
     error: optionsError,
-  } = useIntegrationArgOptions({
-    integration,
-    tool,
-    argKey: arg.key,
-    enabled: arg.control.type === "remote-select",
-  });
+  } = useIntegrationArgOptions({ integration, tool, arg });
 
   const args = (storedArgs ?? {}) as Record<string, string | null | undefined>;
   const storedValue = args[arg.key] ?? "";
@@ -1339,15 +1334,6 @@ function IntegrationArgField({
     );
   }
 
-  // remote-select: the spec's fallback options stay available even before (or
-  // without) a successful fetch.
-  const options = [...(arg.control.fallbackOptions ?? [])];
-  for (const option of optionsData?.options ?? []) {
-    if (!options.some((existing) => existing.value === option.value)) {
-      options.push(option);
-    }
-  }
-
   const selectedValue = storedValue || arg.defaultValue || "";
   const displayValueKey = arg.displayValueKey;
   const storedDisplayValue = displayValueKey
@@ -1357,15 +1343,12 @@ function IntegrationArgField({
   // keeps its own option so saving doesn't silently change it.
   const isUnknownValue =
     !!selectedValue &&
-    !options.some((option) => option.value === selectedValue);
+    !remoteOptions.some((option) => option.value === selectedValue);
 
   return (
     <div className="space-y-2">
       <Label>{arg.label}</Label>
-      <LoadingContent
-        loading={optionsLoading}
-        error={options.length ? undefined : optionsError}
-      >
+      <LoadingContent loading={optionsLoading} error={optionsError}>
         <Select
           value={selectedValue}
           onValueChange={(nextValue) => {
@@ -1377,8 +1360,8 @@ function IntegrationArgField({
             if (!displayValueKey) return;
             setValue(
               `actions.${index}.integrationArgs.${displayValueKey}` as const,
-              options.find((option) => option.value === nextValue)?.label ??
-                null,
+              remoteOptions.find((option) => option.value === nextValue)
+                ?.label ?? null,
             );
           }}
         >
@@ -1386,7 +1369,7 @@ function IntegrationArgField({
             <SelectValue placeholder={`Choose a ${arg.label.toLowerCase()}`} />
           </SelectTrigger>
           <SelectContent>
-            {options.map((option) => (
+            {remoteOptions.map((option) => (
               <SelectItem key={option.value} value={option.value}>
                 {option.label}
               </SelectItem>

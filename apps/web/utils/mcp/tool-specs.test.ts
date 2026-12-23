@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildIntegrationAction,
+  buildTaskArgs,
   getIntegrationActionDetails,
   getIntegrationActionDisplayValue,
   getIntegrationActionForLlm,
@@ -179,5 +180,47 @@ describe("Linear issues", () => {
         description: "",
       }),
     ).toEqual({ team: "team-1", title: "Fix the login page" });
+  });
+});
+
+describe("tasks made outside rules", () => {
+  it.each([
+    [
+      "linear",
+      "save_issue",
+      { team: "dest-1", title: "Book it", description: "From a meeting." },
+    ],
+    [
+      "todoist",
+      "add-tasks",
+      {
+        tasks: [
+          {
+            projectId: "dest-1",
+            content: "Book it",
+            description: "From a meeting.",
+          },
+        ],
+      },
+    ],
+  ])("sends %s only what the user entered", (integration, tool, payload) => {
+    const spec = getIntegrationToolSpec(integration, tool)!;
+    const args = buildTaskArgs({
+      spec,
+      title: "Book it",
+      description: "From a meeting.",
+      destination: "dest-1",
+    });
+
+    expect(spec.buildPayload(args)).toEqual(payload);
+  });
+
+  it("links to the Todoist task", () => {
+    const spec = getIntegrationToolSpec("todoist", "add-tasks")!;
+    const result = { tasks: [{ id: "6XR4GqQQCW6Gv9h4" }], failures: [] };
+
+    expect(
+      spec.parseResult([{ type: "text", text: JSON.stringify(result) }]).url,
+    ).toBe("https://app.todoist.com/app/task/6XR4GqQQCW6Gv9h4");
   });
 });

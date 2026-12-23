@@ -131,6 +131,7 @@ export const PRODUCT_ANALYTICS_ACTIONS = {
     joinOverrideToggled: "meeting_recorder_join_override_toggled",
     meetingOpened: "meeting_recorder_meeting_opened",
     settingChanged: "meeting_recorder_setting_changed",
+    tasksCreated: "meeting_recorder_tasks_created",
   },
   bulkUnsubscribe: {
     bulkCompleted: "bulk_unsubscribe_completed",

@@ -24,6 +24,7 @@ export type MeetingBotFixture = {
 
 export async function prepareMeetingBotFixture(
   page: Page,
+  { isEnabled = false }: { isEnabled?: boolean } = {},
 ): Promise<MeetingBotFixture> {
   const { id: emailAccountId } = await getEmailAccount(page);
   const runId = process.env.PLAYWRIGHT_RUN_ID ?? "local";
@@ -96,13 +97,13 @@ export async function prepareMeetingBotFixture(
     await client.query(
       `UPDATE "EmailAccount"
        SET
-         "meetingRecorderEnabled" = false,
+         "meetingRecorderEnabled" = $2,
          "meetingRecorderJoinRule" = 'OFF',
          "meetingRecorderRecapEmailEnabled" = true,
          "meetingRecorderFollowUpDraftEnabled" = true,
          "updatedAt" = CURRENT_TIMESTAMP
        WHERE id = $1`,
-      [emailAccountId],
+      [emailAccountId, isEnabled],
     );
 
     await client.query(
@@ -233,6 +234,11 @@ async function seedRecordedMeeting(
       {
         description: "Prepare the customer announcement.",
         owner: "Jordan",
+      },
+      {
+        description:
+          "Go through the release checklist with the support team before the launch on Friday.",
+        owner: null,
       },
     ],
     openQuestions: [],

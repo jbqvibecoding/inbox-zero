@@ -63,6 +63,22 @@ describe("callMcpTool", () => {
     expect(mockTransportClose).toHaveBeenCalledOnce();
   });
 
+  it("fails when Todoist answers but created nothing", async () => {
+    const answer = (result: object) =>
+      mockCallTool.mockResolvedValue({
+        content: [
+          { type: "text", text: JSON.stringify(result) },
+          { type: "text", text: "Added tasks to projects: 0/1 successful." },
+        ],
+      });
+
+    answer({ tasks: [], failures: [{ item: "Call Sam", error: "Archived" }] });
+    await expect(addTask()).resolves.toBeInstanceOf(Error);
+
+    answer({ tasks: [{ id: "6XR4GqQQCW6Gv9h4" }], failures: [] });
+    await expect(addTask()).resolves.not.toBeInstanceOf(Error);
+  });
+
   it.each([
     ["a timeout", new McpError(ErrorCode.RequestTimeout, "Timed out")],
     ["a dropped connection", new McpError(ErrorCode.ConnectionClosed, "Gone")],

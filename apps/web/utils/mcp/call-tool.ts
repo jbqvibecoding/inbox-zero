@@ -5,7 +5,10 @@ import {
   type ResolvedMcpIntegration,
   resolveMcpIntegration,
 } from "@/utils/mcp/resolve-integration";
-import { getIntegrationRemoteSelectTools } from "@/utils/mcp/tool-specs";
+import {
+  getIntegrationRemoteSelectTools,
+  getIntegrationToolSpec,
+} from "@/utils/mcp/tool-specs";
 import { createMcpTransport } from "@/utils/mcp/transport";
 import { getMcpServerConnection } from "@/utils/mcp/server-connection";
 import prisma from "@/utils/prisma";
@@ -56,7 +59,11 @@ export async function callMcpTool({
         throw error;
       });
 
-    if (result.isError) {
+    const spec = getIntegrationToolSpec(integrationName, toolName);
+    if (
+      result.isError ||
+      spec?.parseResult(result.content).isCreated === false
+    ) {
       throw new Error("MCP tool returned an error");
     }
 

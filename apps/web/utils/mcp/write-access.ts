@@ -1,6 +1,31 @@
 import { SafeError } from "@/utils/error";
+import { isIntegrationActionEnabledForUserId } from "@/utils/integration-action.server";
+import type { Logger } from "@/utils/logger";
 import { findIntegration } from "@/utils/mcp/integrations";
+import { assertIntegrationsTierAccess } from "@/utils/mcp/tier-access";
 import prisma from "@/utils/prisma";
+
+/** Every check a change needs that the user makes in an app outside rules. */
+export async function assertCanChangeIntegration({
+  integrationName,
+  emailAccountId,
+  userId,
+  logger,
+}: {
+  integrationName: string;
+  emailAccountId: string;
+  userId: string;
+  logger: Logger;
+}) {
+  if (!(await isIntegrationActionEnabledForUserId(userId))) {
+    throw new SafeError("Integration actions are not enabled for this user.");
+  }
+  await assertIntegrationsTierAccess({ userId, logger });
+  await assertIntegrationsCanWrite({
+    integrationNames: [integrationName],
+    emailAccountId,
+  });
+}
 
 /** Throws a message for the user if one of the apps can't make changes. */
 export async function assertIntegrationsCanWrite({

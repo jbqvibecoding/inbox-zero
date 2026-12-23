@@ -23,3 +23,24 @@ export const setMeetingJoinOverrideBody = z.object({
 export const deleteMeetingNotesBody = z.object({
   meetingId: z.string(),
 });
+
+// Todoist's limit for a task name
+export const MAX_MEETING_TASK_TITLE_LENGTH = 500;
+
+export const createMeetingTasksBody = z.object({
+  meetingId: z.string(),
+  integration: z.string(),
+  destination: z.string(), // Such as a Linear team or Todoist project
+  items: z
+    .array(
+      z.object({
+        index: z.number().int().min(0), // In the summary's action items
+        title: z
+          .string()
+          .transform((title) => title.replace(/\s+/g, " ").trim())
+          .pipe(z.string().min(1).max(MAX_MEETING_TASK_TITLE_LENGTH)),
+      }),
+    )
+    .min(1)
+    .max(50),
+});

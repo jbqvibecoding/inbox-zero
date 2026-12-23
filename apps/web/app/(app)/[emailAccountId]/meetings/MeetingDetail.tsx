@@ -48,7 +48,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CreateTasksDialog } from "@/app/(app)/[emailAccountId]/meetings/CreateTasksDialog";
+import { MeetingTaskState } from "@/app/(app)/[emailAccountId]/meetings/MeetingTaskState";
 import { getMeetingDetailState } from "@/app/(app)/[emailAccountId]/meetings/meeting-detail-state";
+import { useIntegrationActionsEnabled } from "@/hooks/useFeatureFlags";
 import { useMeetingRecorderMeeting } from "@/hooks/useMeetingRecorder";
 import { useProductAnalytics } from "@/hooks/useProductAnalytics";
 import { deleteMeetingNotesAction } from "@/utils/actions/meeting-recorder";
@@ -66,6 +69,7 @@ export function MeetingDetail({
   const { emailAccountId } = useAccount();
   const analytics = useProductAnalytics();
   const { mutate } = useSWRConfig();
+  const integrationActionsEnabled = useIntegrationActionsEnabled();
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const {
     data,
@@ -207,19 +211,38 @@ export function MeetingDetail({
               </DetailSection>
 
               {summary.actionItems.length > 0 && (
-                <DetailSection title="Action items">
+                <DetailSection
+                  title="Action items"
+                  action={
+                    integrationActionsEnabled ? (
+                      <CreateTasksDialog
+                        meetingId={data.id}
+                        actionItems={summary.actionItems}
+                        tasks={data.tasks}
+                        onCreated={mutateMeeting}
+                      />
+                    ) : null
+                  }
+                >
                   <ul className="space-y-2">
                     {summary.actionItems.map((item, index) => (
-                      <li
-                        key={`action-${index}`}
-                        className="flex items-start justify-between gap-3 text-sm"
-                      >
-                        <span>{item.description}</span>
-                        {item.owner && (
-                          <Badge variant="secondary" className="shrink-0">
-                            {item.owner}
-                          </Badge>
-                        )}
+                      <li key={`action-${index}`} className="space-y-1 text-sm">
+                        <div className="flex items-start justify-between gap-3">
+                          <span>{item.description}</span>
+                          {item.owner && (
+                            <Badge variant="secondary" className="shrink-0">
+                              {item.owner}
+                            </Badge>
+                          )}
+                        </div>
+                        {data.tasks
+                          .filter((task) => task.actionItemIndex === index)
+                          .map((task) => (
+                            <MeetingTaskState
+                              key={task.integrationName}
+                              task={task}
+                            />
+                          ))}
                       </li>
                     ))}
                   </ul>
@@ -317,8 +340,8 @@ export function MeetingDetail({
               <AlertDialogTitle>Delete meeting notes?</AlertDialogTitle>
               <AlertDialogDescription>
                 The summary and transcript will be permanently deleted from
-                Inbox Zero. Recap emails already sent and follow-up drafts in
-                your mailbox will remain.
+                Inbox Zero. Recap emails already sent, follow-up drafts in your
+                mailbox and tasks created in other apps will remain.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -345,15 +368,20 @@ export function MeetingDetail({
 
 function DetailSection({
   title,
+  action,
   children,
 }: {
   title: string;
+  action?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <Card>
       <CardContent className="space-y-3 p-4">
-        <h3 className="text-sm font-medium">{title}</h3>
+        <div className="flex items-center justify-between gap-3">
+          <h3 className="text-sm font-medium">{title}</h3>
+          {action}
+        </div>
         {children}
       </CardContent>
     </Card>

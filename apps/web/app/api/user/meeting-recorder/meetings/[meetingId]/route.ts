@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { parseMeetingSummary } from "@/utils/ai/meeting-recorder/summarize-meeting";
 import type { NormalizedTranscript } from "@/utils/meeting-recorder/bot-provider";
+import { getMeetingTaskStatus } from "@/utils/meeting-recorder/create-tasks";
 import { withEmailAccount } from "@/utils/middleware";
 import prisma from "@/utils/prisma";
 
@@ -49,6 +50,16 @@ async function getMeeting({
       followUpDraftId: true,
       recapSentAt: true,
       processingStatus: true,
+      tasks: {
+        select: {
+          actionItemIndex: true,
+          integrationName: true,
+          status: true,
+          url: true,
+          updatedAt: true,
+        },
+        orderBy: { createdAt: "asc" },
+      },
       recording: {
         select: {
           status: true,
@@ -65,6 +76,10 @@ async function getMeeting({
   return {
     ...meeting,
     summary: parseMeetingSummary(meeting.summary),
+    tasks: meeting.tasks.map(({ updatedAt, ...task }) => ({
+      ...task,
+      status: getMeetingTaskStatus({ status: task.status, updatedAt }),
+    })),
     recording: meeting.recording && {
       ...meeting.recording,
       transcript: meeting.recording.transcript as NormalizedTranscript | null,

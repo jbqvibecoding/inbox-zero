@@ -3,7 +3,8 @@
  *
  * One spec describes a tool's arguments once, and the rule editor, the AI
  * argument-filling pipeline, the executor, validation and history display all
- * read it. `buildPayload` is the only place that knows a tool's wire format.
+ * read it. `buildPayload` and `parseResult` are the only places that know a
+ * tool's wire format.
  *
  * Storage semantics for `Action.integrationArgs`:
  *
@@ -22,7 +23,9 @@
  * the editor and history can show a human label, and are never sent to the tool.
  */
 
+import { z } from "zod";
 import type { IntegrationKey } from "@/utils/mcp/integrations";
+import { findAppUrl, parseJsonContent } from "@/utils/mcp/tool-result";
 
 export type IntegrationArgOption = {
   value: string; // stored in Action.integrationArgs
@@ -73,6 +76,8 @@ export type IntegrationToolSpec = {
   llmDescription: string; // describes the action to the rule-writing LLM
   args: readonly IntegrationArgSpec[];
   buildPayload: (resolved: Record<string, string>) => Record<string, unknown>;
+  // A tool can answer normally without having created anything
+  parseResult: (content: unknown) => { isCreated: boolean; url?: string };
 };
 
 // Todoist's virtual inbox: always selectable, even before projects load.
@@ -90,6 +95,11 @@ const TODOIST_DUE_DATE_OPTIONS: readonly IntegrationArgOption[] = [
   { value: "tomorrow", label: "Tomorrow", payloadValue: "tomorrow" },
   { value: "in-7-days", label: "In a week", payloadValue: "in 7 days" },
 ];
+
+const todoistResultSchema = z.object({
+  tasks: z.array(z.object({ id: z.string() })),
+  failures: z.array(z.unknown()).optional(),
+});
 
 const todoistAddTasksSpec: IntegrationToolSpec = {
   integration: "todoist",
@@ -167,6 +177,19 @@ const todoistAddTasksSpec: IntegrationToolSpec = {
       ],
     };
   },
+  parseResult: (content) => {
+    const result = parseJsonContent(content)
+      .map((value) => todoistResultSchema.safeParse(value).data)
+      .find((value) => !!value);
+    const task = result?.tasks[0];
+
+    return {
+      isCreated: !!task || !result?.failures?.length,
+      url:
+        task &&
+        `https://app.todoist.com/app/task/${encodeURIComponent(task.id)}`,
+    };
+  },
 };
 
 // The tool also updates issues when it gets an id, so the payload never has one.
@@ -224,6 +247,10 @@ const linearSaveIssueSpec: IntegrationToolSpec = {
       ...(description && { description }),
     };
   },
+  parseResult: (content) => ({
+    isCreated: true,
+    url: findAppUrl(content, "linear.app"),
+  }),
 };
 
 export const INTEGRATION_TOOL_SPECS: readonly IntegrationToolSpec[] = [
@@ -352,6 +379,32 @@ export function getIntegrationActionForLlm(
   }
 
   return { integration: spec.integration, fields };
+}
+
+/** Where a task goes in the app, such as a Linear team or Todoist project. */
+export function getTaskDestinationArg(spec: IntegrationToolSpec) {
+  return spec.args.find((arg) => arg.control.type === "remote-select");
+}
+
+/** The args for a task made outside rules, where nothing is left to the AI. */
+export function buildTaskArgs({
+  spec,
+  title,
+  description,
+  destination,
+}: {
+  spec: IntegrationToolSpec;
+  title: string;
+  description: string;
+  destination: string;
+}): Record<string, string> {
+  const destinationArg = getTaskDestinationArg(spec);
+
+  return {
+    ...(spec.displayArgKey && { [spec.displayArgKey]: title }),
+    description,
+    ...(destinationArg && { [destinationArg.key]: destination }),
+  };
 }
 
 /** Read tools the app calls directly to populate a remote-select. */
@@ -502,21 +555,9 @@ function parseNamedOptions(
   content: unknown,
   listKeys: string[],
 ): IntegrationArgOption[] {
-  if (!Array.isArray(content)) return [];
-
   const options: IntegrationArgOption[] = [];
 
-  for (const item of content) {
-    if (!item || typeof item !== "object") continue;
-    if (!("text" in item) || typeof item.text !== "string") continue;
-
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(item.text);
-    } catch {
-      continue;
-    }
-
+  for (const parsed of parseJsonContent(content)) {
     for (const candidate of extractList(parsed, listKeys)) {
       if (
         candidate &&

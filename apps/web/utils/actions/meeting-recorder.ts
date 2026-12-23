@@ -6,18 +6,21 @@ import { Prisma } from "@/generated/prisma/client";
 import { MeetingJoinRule } from "@/generated/prisma/enums";
 import { actionClient } from "@/utils/actions/safe-action";
 import {
+  createMeetingTasksBody,
   deleteMeetingNotesBody,
   setMeetingJoinOverrideBody,
   updateMeetingRecorderSettingsBody,
 } from "@/utils/actions/meeting-recorder.validation";
 import { fetchCalendarEventsInWindow } from "@/utils/calendar/fetch-events-in-window";
 import { SafeError } from "@/utils/error";
+import { assertCanChangeIntegration } from "@/utils/mcp/write-access";
 import {
   MAX_EVENTS_PER_PROVIDER,
   MEETING_LOOKAHEAD_HOURS,
   MEETING_RECORDER_MIN_TIER,
   RECONCILE_WINDOW_MINUTES,
 } from "@/utils/meeting-recorder/config";
+import { createMeetingTasks } from "@/utils/meeting-recorder/create-tasks";
 import { checkHasAccess } from "@/utils/premium/server";
 import {
   reconcileSingleEvent,
@@ -51,10 +54,26 @@ export const deleteMeetingNotesAction = actionClient
         },
         data: { recordingId: null, summary: Prisma.DbNull },
       }),
+      // They point at the deleted summary's action items
+      prisma.meetingTask.deleteMany({ where: { meetingId } }),
       prisma.meetingRecording.delete({
         where: { id: meeting.recordingId },
       }),
     ]);
+  });
+
+export const createMeetingTasksAction = actionClient
+  .metadata({ name: "createMeetingTasks" })
+  .inputSchema(createMeetingTasksBody)
+  .action(async ({ ctx: { emailAccountId, userId, logger }, parsedInput }) => {
+    await assertCanChangeIntegration({
+      integrationName: parsedInput.integration,
+      emailAccountId,
+      userId,
+      logger,
+    });
+
+    return createMeetingTasks({ ...parsedInput, emailAccountId, logger });
   });
 
 export const updateMeetingRecorderSettingsAction = actionClient
