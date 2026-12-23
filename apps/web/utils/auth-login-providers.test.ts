@@ -21,6 +21,9 @@ vi.mock("@googleapis/gmail", () => ({
 vi.mock("@/utils/encryption", () => ({
   encryptToken: vi.fn((token) => token),
 }));
+vi.mock("@/utils/organizations/new-member", () => ({
+  syncOrganizationForNewMember: vi.fn(),
+}));
 
 describe("betterAuthConfig login providers", () => {
   afterEach(() => {

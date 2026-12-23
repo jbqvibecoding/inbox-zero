@@ -10,11 +10,16 @@ import {
 import { SafeError } from "@/utils/error";
 import { isActivePremium } from "@/utils/premium";
 import prisma from "@/utils/prisma";
+import { getAccountTimezone } from "@/utils/timezone";
 import { getUserPremium } from "@/utils/user/get";
 
+// Routines from the user's organization don't count.
 export const MAX_ROUTINES = 10;
 
-type RoutineFields = {
+const MANAGED_BY_ORGANIZATION_ERROR =
+  "This routine is managed by your organization. You can turn it on or off, but only an organization admin can change it.";
+
+export type RoutineFields = {
   name: string;
   prompt?: string | null;
   days: RoutineDay[];
@@ -45,7 +50,9 @@ export async function createRoutine({
   await assertCanUseRoutines(userId);
 
   const [routineCount, emailAccount] = await Promise.all([
-    prisma.automationJob.count({ where: { emailAccountId } }),
+    prisma.automationJob.count({
+      where: { emailAccountId, organizationRoutineId: null },
+    }),
     prisma.emailAccount.findUnique({
       where: { id: emailAccountId },
       select: { timezone: true },
@@ -62,7 +69,7 @@ export async function createRoutine({
     data: {
       emailAccountId,
       name: routine.name.trim(),
-      prompt: normalizePrompt(routine.prompt),
+      prompt: normalizeRoutinePrompt(routine.prompt),
       cronExpression,
       timezone: null,
       sendEmail: routine.sendEmail,
@@ -99,10 +106,14 @@ export async function updateRoutine({
       cronExpression: true,
       timezone: true,
       chatId: true,
+      organizationRoutineId: true,
       emailAccount: { select: { timezone: true } },
     },
   });
   if (!existing) throw new SafeError("Routine not found");
+  if (existing.organizationRoutineId) {
+    throw new SafeError(MANAGED_BY_ORGANIZATION_ERROR);
+  }
 
   const enabled = changes.enabled ?? existing.enabled;
   if (enabled) await assertCanUseRoutines(userId);
@@ -127,7 +138,7 @@ export async function updateRoutine({
       enabled,
       ...(changes.name !== undefined && { name: changes.name.trim() }),
       ...(changes.prompt !== undefined && {
-        prompt: normalizePrompt(changes.prompt),
+        prompt: normalizeRoutinePrompt(changes.prompt),
       }),
       cronExpression,
       timezone,
@@ -147,6 +158,60 @@ export async function updateRoutine({
   }
 }
 
+export async function deleteRoutine({
+  emailAccountId,
+  routineId,
+}: {
+  emailAccountId: string;
+  routineId: string;
+}) {
+  const routine = await prisma.automationJob.findFirst({
+    where: { id: routineId, emailAccountId },
+    select: { id: true, organizationRoutineId: true },
+  });
+  if (!routine) throw new SafeError("Routine not found");
+  if (routine.organizationRoutineId) {
+    throw new SafeError(MANAGED_BY_ORGANIZATION_ERROR);
+  }
+
+  await prisma.automationJob.delete({ where: { id: routine.id } });
+}
+
+// Routines follow the account's clock, so their next run moves with a new
+// account timezone.
+export async function moveRoutinesToTimezone({
+  emailAccountId,
+  timezone,
+}: {
+  emailAccountId: string;
+  timezone: string;
+}) {
+  const routines = await prisma.automationJob.findMany({
+    where: { emailAccountId, enabled: true, timezone: null },
+    select: { id: true, cronExpression: true },
+  });
+  const fromDate = new Date();
+
+  await Promise.all(
+    routines.map(({ id, cronExpression }) =>
+      prisma.automationJob.update({
+        where: { id },
+        data: {
+          nextRunAt: getNextAutomationJobRunAt({
+            cronExpression,
+            fromDate,
+            timezone: getAccountTimezone(timezone),
+          }),
+        },
+      }),
+    ),
+  );
+}
+
+export function normalizeRoutinePrompt(prompt: string | null | undefined) {
+  return prompt?.trim() || null;
+}
+
 function getUpdatedCron(
   cronExpression: string,
   changes: { days?: RoutineDay[]; time?: string },
@@ -161,8 +226,4 @@ function getUpdatedCron(
   }
 
   return buildRoutineCron({ days, time });
-}
-
-function normalizePrompt(prompt: string | null | undefined) {
-  return prompt?.trim() || null;
 }

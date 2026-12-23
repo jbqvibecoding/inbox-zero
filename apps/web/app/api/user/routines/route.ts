@@ -38,6 +38,7 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
         sendToChat: true,
         nextRunAt: true,
         chatId: true,
+        organizationRoutine: { select: { enabled: true } },
         runs: {
           orderBy: { createdAt: "desc" },
           take: 1,

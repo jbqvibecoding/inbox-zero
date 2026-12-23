@@ -16,6 +16,7 @@ export const ORGANIZATION_RULE_ACTION_TYPES = [
   ActionType.REPLY,
   ActionType.SEND_EMAIL,
   ActionType.DRAFT_EMAIL,
+  ActionType.NOTIFY_MESSAGING_CHANNEL,
   ActionType.CALL_WEBHOOK,
   ActionType.DIGEST,
   ActionType.DELETE,

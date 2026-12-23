@@ -36,11 +36,6 @@ export const ORGANIZATION_RULE_ACTION_COPY_FIELDS = [
 
 const MAX_NAME_CONFLICT_RETRIES = 5;
 
-const UNSUPPORTED_ORGANIZATION_ACTION_TYPES: ActionType[] = [
-  ActionType.NOTIFY_MESSAGING_CHANNEL,
-  ActionType.DRAFT_MESSAGING_CHANNEL,
-];
-
 export type OrganizationRuleActionInput = Omit<
   Prisma.OrganizationRuleActionCreateManyOrganizationRuleInput,
   "createdAt" | "updatedAt"
@@ -72,12 +67,11 @@ export function assertOrganizationRuleActionsSupported(
   actions: { id?: string; type: ActionType }[],
   existingActions: { id: string; type: ActionType }[] = [],
 ) {
-  const messagingAction = actions.find((action) =>
-    UNSUPPORTED_ORGANIZATION_ACTION_TYPES.includes(action.type),
-  );
-  if (messagingAction) {
+  if (
+    actions.some((action) => action.type === ActionType.DRAFT_MESSAGING_CHANNEL)
+  ) {
     throw new SafeError(
-      "Messaging channel actions can't be used in organization rules because each member needs their own channel.",
+      "Organization rules can notify members in their chat apps, but can't draft replies there.",
     );
   }
 

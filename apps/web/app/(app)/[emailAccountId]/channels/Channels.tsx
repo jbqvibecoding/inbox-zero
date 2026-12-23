@@ -724,7 +724,11 @@ function RuleToggle({
   onUpdate: () => void;
 }) {
   const analytics = useProductAnalytics("channels");
-  const enabled = currentActionType !== null;
+  // An organization rule notifies every connected app, so it isn't set here.
+  const isOrgManaged = !!rule.organizationRuleId;
+  const enabled = isOrgManaged
+    ? rule.actions.some((a) => a.type === "NOTIFY_MESSAGING_CHANNEL")
+    : currentActionType !== null;
   const isDraft = currentActionType === "DRAFT_MESSAGING_CHANNEL";
 
   // Smart default: if the rule already has a DRAFT_EMAIL action, default to draft mode
@@ -776,7 +780,7 @@ function RuleToggle({
       </ItemContent>
       <ItemActions>
         <div className="flex items-center gap-1">
-          {enabled && (
+          {enabled && !isOrgManaged && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="iconXs" disabled={isExecuting}>
@@ -806,7 +810,10 @@ function RuleToggle({
           <Toggle
             name={`rule-${rule.id}-${channelId}`}
             enabled={enabled}
-            disabled={isExecuting}
+            disabled={isExecuting || isOrgManaged}
+            disabledTooltipText={
+              isOrgManaged ? "Managed by your organization" : undefined
+            }
             onChange={(value) => {
               analytics.captureAction("rule_channel_toggled", {
                 enabled: value,

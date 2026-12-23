@@ -148,7 +148,7 @@ export const ACTION_TYPE_LABELS = {
   [ActionType.SEND_EMAIL]: "Send email",
   [ActionType.DRAFT_EMAIL]: "Draft reply",
   [ActionType.DRAFT_MESSAGING_CHANNEL]: "Draft to chat channel",
-  [ActionType.NOTIFY_MESSAGING_CHANNEL]: "Notify chat channel",
+  [ActionType.NOTIFY_MESSAGING_CHANNEL]: "Notify in chat apps",
   [ActionType.CALL_WEBHOOK]: "Call webhook",
   [ActionType.DIGEST]: "Add to digest",
   [ActionType.NOTIFY_SENDER]: "Notify sender",

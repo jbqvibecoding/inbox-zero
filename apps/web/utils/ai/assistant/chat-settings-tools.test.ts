@@ -33,6 +33,14 @@ const morningBriefing = {
   sendEmail: true,
   sendToChat: true,
   nextRunAt: new Date("2026-02-23T16:00:00.000Z"),
+  organizationRoutineId: null,
+};
+
+const organizationBriefing = {
+  ...morningBriefing,
+  id: "routine-org",
+  name: "Team briefing",
+  organizationRoutineId: "org-routine-1",
 };
 
 const baseAccountSnapshot = {
@@ -537,6 +545,83 @@ describe("chat settings tools", () => {
         'Routine "routine-other" does not exist. Use an id from assistant.routines.',
     });
     expect(prisma.automationJob.update).not.toHaveBeenCalled();
+  });
+
+  it("shows the organization's routines but refuses to change them", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
+    prisma.automationJob.findMany.mockResolvedValue([
+      morningBriefing,
+      organizationBriefing,
+    ]);
+    const options = {
+      email: "user@example.com",
+      emailAccountId: "email-account-1",
+      userId: "user-1",
+      logger,
+    };
+
+    const { capabilities } = await getAssistantCapabilitiesTool(
+      options,
+    ).execute({});
+    const update = await updateAssistantSettingsTool(options).execute({
+      changes: [
+        {
+          path: "assistant.routines.update",
+          value: { id: "routine-org", enabled: false },
+        },
+      ],
+    });
+
+    const { routines } = capabilities.find(
+      ({ path }) => path === "assistant.routines",
+    )?.value as { routines: Array<{ managedByOrganization?: true }> };
+    expect(
+      routines.map(({ managedByOrganization }) => managedByOrganization),
+    ).toEqual([undefined, true]);
+    expect(update).toEqual({
+      error: expect.stringContaining("managed by the user's organization"),
+    });
+    expect(prisma.automationJob.update).not.toHaveBeenCalled();
+  });
+
+  it("doesn't count the organization's routines toward the user's limit", async () => {
+    prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
+    prisma.automationJob.count.mockResolvedValue(9);
+    prisma.automationJob.create.mockResolvedValue({ id: "routine-10" });
+    const ownRoutines = Array.from({ length: 9 }, (_, index) => ({
+      ...morningBriefing,
+      id: `routine-${index}`,
+    }));
+    const createRoutine = () =>
+      updateAssistantSettingsTool({
+        email: "user@example.com",
+        emailAccountId: "email-account-1",
+        userId: "user-1",
+        logger,
+      }).execute({
+        changes: [
+          {
+            path: "assistant.routines.create",
+            value: { name: "Wrap-up", days: WEEKDAYS, time: "17:00" },
+          },
+        ],
+      });
+
+    prisma.automationJob.findMany.mockResolvedValue([
+      ...ownRoutines,
+      organizationBriefing,
+    ]);
+    const tenth = await createRoutine();
+    prisma.automationJob.findMany.mockResolvedValue([
+      ...ownRoutines,
+      morningBriefing,
+    ]);
+    const eleventh = await createRoutine();
+
+    expect(tenth).toMatchObject({ success: true });
+    expect(eleventh).toEqual({
+      error: expect.stringContaining("already has 10 routines"),
+    });
   });
 
   it("updates and deletes existing draft knowledge base entries", async () => {

@@ -81,7 +81,8 @@ export function describeRoutineSchedule({
   now = new Date(),
 }: {
   cronExpression: string;
-  timezone: string;
+  // Null for a routine that runs on each organization member's own clock.
+  timezone: string | null;
   now?: Date;
 }) {
   const parsed = safeParseCron(cronExpression);
@@ -92,13 +93,13 @@ export function describeRoutineSchedule({
     .sort((a, b) => a - b)
     .flatMap((hour) => minutes.map((minute) => formatClockTime(hour, minute)));
   const days = describeDays(parsed.weekdays);
-  const zone = getTimezoneAbbreviation(timezone, now);
+  const zone = timezone && getTimezoneAbbreviation(timezone, now);
 
   if (times.length > MAX_LISTED_TIMES) {
-    return `${days}, ${times.length} times a day (${zone})`;
+    return `${days}, ${times.length} times a day${zone ? ` (${zone})` : ""}`;
   }
 
-  return `${days} at ${joinWithAnd(times)} ${zone}`;
+  return `${days} at ${joinWithAnd(times)}${zone ? ` ${zone}` : ""}`;
 }
 
 function safeParseCron(cronExpression: string) {

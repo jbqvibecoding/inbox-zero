@@ -6,10 +6,10 @@ import { useAction } from "next-safe-action/hooks";
 import { useQueryState } from "nuqs";
 import { formatDistanceToNow } from "date-fns";
 import {
+  EyeIcon,
   MoreHorizontalIcon,
   PenIcon,
   PlayIcon,
-  PlusIcon,
   Trash2Icon,
 } from "lucide-react";
 import type { GetRoutinesResponse } from "@/app/api/user/routines/route";
@@ -17,6 +17,7 @@ import {
   type RoutineEditorState,
   RoutineDialog,
 } from "@/app/(app)/[emailAccountId]/assistant/RoutineDialog";
+import { Badge } from "@/components/Badge";
 import { LoadingContent } from "@/components/LoadingContent";
 import { PremiumAlertWithData } from "@/components/PremiumAlert";
 import { TimezoneDetector } from "@/components/TimezoneDetector";
@@ -24,8 +25,20 @@ import { Toggle } from "@/components/Toggle";
 import { toastError, toastSuccess } from "@/components/Toast";
 import { MutedText } from "@/components/Typography";
 import { DeliveryChannelsSetting } from "@/components/messaging/DeliveryChannelsSetting";
+import {
+  getRoutineDraft,
+  NewRoutineMenu,
+  RoutineTemplates,
+} from "@/components/routines/RoutineTemplates";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -48,16 +61,13 @@ import { useMessagingChannels } from "@/hooks/useMessagingChannels";
 import { usePremium } from "@/hooks/usePremium";
 import { isRoutineRunInProgress, useRoutines } from "@/hooks/useRoutines";
 import { useAccount } from "@/providers/EmailAccountProvider";
+import { setMemberOrganizationRoutineEnabledAction } from "@/utils/actions/organization-routine";
 import {
   deleteRoutineAction,
   runRoutineNowAction,
   updateRoutineAction,
 } from "@/utils/actions/routines";
-import {
-  ROUTINE_TEMPLATES,
-  type RoutineTemplate,
-} from "@/utils/automation-jobs/templates";
-import { ROUTINE_WEEKDAYS } from "@/utils/automation-jobs/schedule";
+import { ROUTINE_TEMPLATES } from "@/utils/automation-jobs/templates";
 import { formatInUserTimezone } from "@/utils/date";
 import { getActionErrorMessage } from "@/utils/error";
 import { getMessagingProviderName } from "@/utils/messaging/platforms";
@@ -72,8 +82,17 @@ export function Routines() {
   const { data: channelsData } = useMessagingChannels();
   const { premium, isLoading: isLoadingPremium } = usePremium();
   const [editor, setEditor] = useState<RoutineEditorState | null>(null);
+  const [viewedRoutine, setViewedRoutine] = useState<Routine | null>(null);
 
   const canUseRoutines = isActivePremium(premium);
+  const ownRoutineCount = data?.routines.filter(
+    (routine) => !routine.organizationRoutine,
+  ).length;
+  const canCreateRoutine =
+    canUseRoutines &&
+    !!data &&
+    ownRoutineCount !== undefined &&
+    ownRoutineCount < data.maxRoutines;
   const chatAppNames = [
     ...new Set(
       (channelsData?.channels ?? [])
@@ -92,9 +111,6 @@ export function Routines() {
     !!channelsData?.availableProviders.length ||
     !!channelsData?.channels.some((channel) => channel.isConnected);
 
-  const startFromTemplate = (template?: RoutineTemplate) =>
-    setEditor(getCreateEditorState(template));
-
   // A link such as the chat's morning briefing suggestion opens the template
   // once, then drops the param so a reload doesn't reopen it.
   const [templateParam, setTemplateParam] = useQueryState("template");
@@ -102,11 +118,17 @@ export function Routines() {
     if (!templateParam || !data || isLoadingPremium) return;
 
     const template = ROUTINE_TEMPLATES.find(({ id }) => id === templateParam);
-    if (template && canUseRoutines && data.routines.length < data.maxRoutines) {
-      setEditor(getCreateEditorState(template));
+    if (template && canCreateRoutine) {
+      setEditor({ mode: "create", draft: getRoutineDraft(template) });
     }
     setTemplateParam(null);
-  }, [templateParam, data, isLoadingPremium, canUseRoutines, setTemplateParam]);
+  }, [
+    templateParam,
+    data,
+    isLoadingPremium,
+    canCreateRoutine,
+    setTemplateParam,
+  ]);
 
   return (
     <div className="mt-2 space-y-4">
@@ -127,10 +149,8 @@ export function Routines() {
                   follow-ups.
                 </MutedText>
                 <NewRoutineMenu
-                  disabled={
-                    !canUseRoutines || data.routines.length >= data.maxRoutines
-                  }
-                  onPick={startFromTemplate}
+                  disabled={!canCreateRoutine}
+                  onPick={(draft) => setEditor({ mode: "create", draft })}
                 />
               </div>
               {data.routines.map((routine) => (
@@ -141,14 +161,16 @@ export function Routines() {
                   chatAppNames={chatAppNames}
                   canUseRoutines={canUseRoutines}
                   onEdit={() => setEditor({ mode: "edit", routine })}
+                  onView={() => setViewedRoutine(routine)}
                   onChanged={() => mutate()}
                 />
               ))}
             </Card>
           ) : (
             <RoutineTemplates
+              description="On a schedule you choose, AI reviews your inbox, calendar, and follow-ups, then tells you only what needs you."
               disabled={!canUseRoutines}
-              onPick={startFromTemplate}
+              onPick={(draft) => setEditor({ mode: "create", draft })}
             />
           ))}
       </LoadingContent>
@@ -178,90 +200,14 @@ export function Routines() {
           }}
         />
       )}
+      {viewedRoutine && (
+        <OrganizationRoutineDialog
+          routine={viewedRoutine}
+          chatAppNames={chatAppNames}
+          onClose={() => setViewedRoutine(null)}
+        />
+      )}
     </div>
-  );
-}
-
-function RoutineTemplates({
-  disabled,
-  onPick,
-}: {
-  disabled: boolean;
-  onPick: (template?: RoutineTemplate) => void;
-}) {
-  return (
-    <Card>
-      <CardContent className="space-y-4 p-4 sm:p-6">
-        <div>
-          <h3 className="font-semibold">Start with a routine</h3>
-          <MutedText>
-            On a schedule you choose, AI reviews your inbox, calendar, and
-            follow-ups, then tells you only what needs you.
-          </MutedText>
-        </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          {ROUTINE_TEMPLATES.map((template) => (
-            <div
-              key={template.id}
-              className="flex flex-col justify-between gap-3 rounded-lg border p-4"
-            >
-              <div className="space-y-1">
-                <div className="font-medium">{template.name}</div>
-                <MutedText>{template.summary}</MutedText>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={disabled}
-                aria-label={`Use ${template.name}`}
-                onClick={() => onPick(template)}
-              >
-                Use template
-              </Button>
-            </div>
-          ))}
-        </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={disabled}
-          onClick={() => onPick()}
-        >
-          <PlusIcon className="mr-2 size-4" />
-          Start from scratch
-        </Button>
-      </CardContent>
-    </Card>
-  );
-}
-
-function NewRoutineMenu({
-  disabled,
-  onPick,
-}: {
-  disabled: boolean;
-  onPick: (template?: RoutineTemplate) => void;
-}) {
-  return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="sm" disabled={disabled}>
-          <PlusIcon className="mr-2 size-4" />
-          New routine
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {ROUTINE_TEMPLATES.map((template) => (
-          <DropdownMenuItem key={template.id} onClick={() => onPick(template)}>
-            {template.name}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => onPick()}>
-          Start from scratch
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
   );
 }
 
@@ -271,6 +217,7 @@ function RoutineRow({
   chatAppNames,
   canUseRoutines,
   onEdit,
+  onView,
   onChanged,
 }: {
   routine: Routine;
@@ -278,12 +225,27 @@ function RoutineRow({
   chatAppNames: string[];
   canUseRoutines: boolean;
   onEdit: () => void;
+  onView: () => void;
   onChanged: () => void;
 }) {
   const { emailAccountId } = useAccount();
+  const { organizationRoutine } = routine;
 
-  const { execute: toggle, isExecuting: isToggling } = useAction(
+  const { execute: toggleOwn, isExecuting: isTogglingOwn } = useAction(
     updateRoutineAction.bind(null, emailAccountId),
+    {
+      onSuccess: () => onChanged(),
+      onError: (error) => {
+        toastError({ description: getActionErrorMessage(error.error) });
+        onChanged();
+      },
+    },
+  );
+  const {
+    execute: toggleOrganizationRoutine,
+    isExecuting: isTogglingOrganizationRoutine,
+  } = useAction(
+    setMemberOrganizationRoutineEnabledAction.bind(null, emailAccountId),
     {
       onSuccess: () => onChanged(),
       onError: (error) => {
@@ -320,11 +282,15 @@ function RoutineRow({
   );
 
   const isRunning = isRoutineRunInProgress(routine);
+  const toggleBlockedReason = getToggleBlockedReason(routine, canUseRoutines);
 
   return (
     <Item className="rounded-none border-0 border-b last:border-b-0 max-sm:flex-col max-sm:items-start">
       <ItemContent>
-        <ItemTitle>{routine.name}</ItemTitle>
+        <ItemTitle className="flex-wrap">
+          {routine.name}
+          {organizationRoutine && <Badge color="blue">Organization</Badge>}
+        </ItemTitle>
         <ItemDescription>
           {routine.scheduleDescription} ·{" "}
           {getDeliveryText(routine, chatAppNames)}
@@ -353,13 +319,17 @@ function RoutineRow({
           name={`routine-${routine.id}`}
           ariaLabel={`${routine.name} on`}
           enabled={routine.enabled}
-          disabled={isToggling || (!routine.enabled && !canUseRoutines)}
-          disabledTooltipText={
-            !routine.enabled && !canUseRoutines
-              ? "Upgrade to turn routines on"
-              : undefined
+          disabled={
+            isTogglingOwn ||
+            isTogglingOrganizationRoutine ||
+            !!toggleBlockedReason
           }
-          onChange={(enabled) => toggle({ id: routine.id, enabled })}
+          disabledTooltipText={toggleBlockedReason}
+          onChange={(enabled) =>
+            organizationRoutine
+              ? toggleOrganizationRoutine({ routineId: routine.id, enabled })
+              : toggleOwn({ id: routine.id, enabled })
+          }
         />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -372,10 +342,17 @@ function RoutineRow({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={onEdit}>
-              <PenIcon className="mr-2 size-4" />
-              Edit
-            </DropdownMenuItem>
+            {organizationRoutine ? (
+              <DropdownMenuItem onClick={onView}>
+                <EyeIcon className="mr-2 size-4" />
+                View
+              </DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={onEdit}>
+                <PenIcon className="mr-2 size-4" />
+                Edit
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem
               disabled={
                 !routine.enabled || !canUseRoutines || isRunning || isStarting
@@ -385,22 +362,76 @@ function RoutineRow({
               <PlayIcon className="mr-2 size-4" />
               Run now
             </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onClick={() => {
-                if (confirm(`Delete the "${routine.name}" routine?`)) {
-                  remove({ id: routine.id });
-                }
-              }}
-            >
-              <Trash2Icon className="mr-2 size-4" />
-              Delete
-            </DropdownMenuItem>
+            {!organizationRoutine && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (confirm(`Delete the "${routine.name}" routine?`)) {
+                      remove({ id: routine.id });
+                    }
+                  }}
+                >
+                  <Trash2Icon className="mr-2 size-4" />
+                  Delete
+                </DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </ItemActions>
     </Item>
   );
+}
+
+function OrganizationRoutineDialog({
+  routine,
+  chatAppNames,
+  onClose,
+}: {
+  routine: Routine;
+  chatAppNames: string[];
+  onClose: () => void;
+}) {
+  const details = [
+    {
+      label: "Instructions",
+      value: routine.prompt ?? "A general check of what needs your attention.",
+    },
+    { label: "Schedule", value: routine.scheduleDescription },
+    { label: "Sent to", value: getDeliveryText(routine, chatAppNames) },
+  ];
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{routine.name}</DialogTitle>
+          <DialogDescription>
+            Your organization manages this routine. You can turn it on or off,
+            and only you can see its results.
+          </DialogDescription>
+        </DialogHeader>
+        <dl className="space-y-4 text-sm">
+          {details.map(({ label, value }) => (
+            <div key={label} className="space-y-1">
+              <dt className="font-medium">{label}</dt>
+              <dd className="whitespace-pre-wrap text-muted-foreground">
+                {value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function getToggleBlockedReason(routine: Routine, canUseRoutines: boolean) {
+  if (routine.organizationRoutine?.enabled === false) {
+    return "Disabled by your organization";
+  }
+  if (!routine.enabled && !canUseRoutines) return "Upgrade to turn routines on";
 }
 
 function getDeliveryText(routine: Routine, chatAppNames: string[]) {
@@ -444,18 +475,4 @@ function getLastRunText(lastRun: NonNullable<Routine["lastRun"]>) {
     default:
       return null;
   }
-}
-
-function getCreateEditorState(template?: RoutineTemplate): RoutineEditorState {
-  return {
-    mode: "create",
-    draft: template
-      ? {
-          name: template.name,
-          prompt: template.prompt,
-          days: template.days,
-          time: template.time,
-        }
-      : { name: "", prompt: "", days: ROUTINE_WEEKDAYS, time: "09:00" },
-  };
 }

@@ -7,6 +7,7 @@ import {
   updateTimezoneBody,
   updateBookingLinkBody,
 } from "@/utils/actions/calendar.validation";
+import { moveRoutinesToTimezone } from "@/utils/automation-jobs/routines";
 import prisma from "@/utils/prisma";
 import { SafeError } from "@/utils/error";
 
@@ -68,6 +69,7 @@ export const updateEmailAccountTimezoneAction = actionClient
       where: { id: emailAccountId },
       data: { timezone },
     });
+    await moveRoutinesToTimezone({ emailAccountId, timezone });
   });
 
 export const fillMissingTimezoneAction = actionClient
@@ -78,7 +80,10 @@ export const fillMissingTimezoneAction = actionClient
       where: { id: emailAccountId, timezone: null },
       data: { timezone },
     });
-    return { updated: result.count > 0 };
+    if (result.count === 0) return { updated: false };
+
+    await moveRoutinesToTimezone({ emailAccountId, timezone });
+    return { updated: true };
   });
 
 export const updateCalendarBookingLinkAction = actionClient

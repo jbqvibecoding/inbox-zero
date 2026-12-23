@@ -87,6 +87,42 @@ describe("automation jobs cron route", () => {
     );
   });
 
+  it("keeps going until nothing is due, so a large organization's members all get their run", async () => {
+    const job = createJob({
+      cronExpression: "0 8 * * 1-5",
+      nextRunAt: new Date("2026-12-16T16:00:00Z"),
+      timezone: null,
+    });
+    prisma.automationJob.findMany
+      .mockResolvedValueOnce(new Array(100).fill(job) as never)
+      .mockResolvedValueOnce(new Array(30).fill(job) as never);
+
+    const response = await callCron();
+
+    await expect(response.json()).resolves.toMatchObject({
+      due: 130,
+      queued: 130,
+    });
+  });
+
+  it("stops when a full batch can't be claimed, instead of fetching it again", async () => {
+    prisma.automationJob.updateMany.mockResolvedValue({ count: 0 });
+    prisma.automationJob.findMany.mockResolvedValue(
+      new Array(100).fill(
+        createJob({
+          cronExpression: "0 8 * * 1-5",
+          nextRunAt: new Date("2026-12-16T16:00:00Z"),
+          timezone: null,
+        }),
+      ) as never,
+    );
+
+    const response = await callCron();
+
+    await expect(response.json()).resolves.toMatchObject({ skipped: 100 });
+    expect(prisma.automationJob.findMany).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects requests without the cron secret", async () => {
     const response = await GET(
       new NextRequest("http://localhost:3000/api/cron/automation-jobs"),

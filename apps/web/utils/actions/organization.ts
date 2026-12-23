@@ -14,7 +14,7 @@ import {
   createOrganizationAndInviteBody,
 } from "@/utils/actions/organization.validation";
 import prisma from "@/utils/prisma";
-import { captureException, SafeError } from "@/utils/error";
+import { SafeError } from "@/utils/error";
 import { getAuthorizedOrganizationAdminMembership } from "@/utils/organizations/access";
 import { sendOrganizationInvitation } from "@/utils/organizations/invitations";
 import {
@@ -25,12 +25,10 @@ import {
 import { env } from "@/env";
 import { slugify } from "@/utils/string";
 import { posthogCaptureEvent } from "@/utils/posthog";
-import { createScopedLogger } from "@/utils/logger";
 import { prepareMemberRemovalNotifications } from "@/utils/team-comments/member-removal";
-import {
-  deleteMemberOrganizationRuleCopies,
-  syncOrganizationRulesForNewMember,
-} from "@/utils/organizations/rules";
+import { syncOrganizationForNewMember } from "@/utils/organizations/new-member";
+import { deleteMemberOrganizationRoutineCopies } from "@/utils/organizations/routines";
+import { deleteMemberOrganizationRuleCopies } from "@/utils/organizations/rules";
 
 export const createOrganizationAction = actionClient
   .metadata({ name: "createOrganization" })
@@ -323,30 +321,10 @@ async function acceptInvitation({
     data: { status: "accepted" },
   });
 
-  // A sync failure must not block joining the organization, but it is surfaced
-  // (logged + captured) so the team can recover the member's missing rule copies.
-  const syncLogger = createScopedLogger("organizations/rules").with({
-    emailAccountId,
+  await syncOrganizationForNewMember({
     organizationId: invitation.organizationId,
+    emailAccountId,
   });
-  try {
-    await syncOrganizationRulesForNewMember({
-      organizationId: invitation.organizationId,
-      emailAccountId,
-      logger: syncLogger,
-    });
-  } catch (error) {
-    syncLogger.error("Failed to materialize org rules for new member", {
-      error,
-    });
-    captureException(error, {
-      emailAccountId,
-      extra: {
-        organizationId: invitation.organizationId,
-        context: "syncOrganizationRulesForNewMember",
-      },
-    });
-  }
 
   const premium = await getOrganizationPremium(invitation.organizationId);
   if (premium) {
@@ -401,6 +379,10 @@ export const removeMemberAction = actionClientUser
     }
 
     await deleteMemberOrganizationRuleCopies({
+      emailAccountId: targetMember.emailAccountId,
+      organizationId: targetMember.organizationId,
+    });
+    await deleteMemberOrganizationRoutineCopies({
       emailAccountId: targetMember.emailAccountId,
       organizationId: targetMember.organizationId,
     });

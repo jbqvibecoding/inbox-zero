@@ -37,6 +37,11 @@ export function OrganizationTabs({ organizationId }: OrganizationTabsProps) {
             href: `/organization/${organizationId}/rules`,
           },
           {
+            id: "routines",
+            label: "Routines",
+            href: `/organization/${organizationId}/routines`,
+          },
+          {
             id: "stats",
             label: "Analytics",
             href: `/organization/${organizationId}/stats`,

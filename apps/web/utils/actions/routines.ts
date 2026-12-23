@@ -11,6 +11,7 @@ import { enqueueAutomationJobRun } from "@/utils/automation-jobs/enqueue";
 import {
   assertCanUseRoutines,
   createRoutine,
+  deleteRoutine,
   updateRoutine,
 } from "@/utils/automation-jobs/routines";
 import { ONE_HOUR_MS } from "@/utils/date";
@@ -51,10 +52,7 @@ export const deleteRoutineAction = actionClient
   .metadata({ name: "deleteRoutine" })
   .inputSchema(routineIdBody)
   .action(async ({ ctx: { emailAccountId }, parsedInput: { id } }) => {
-    const { count } = await prisma.automationJob.deleteMany({
-      where: { id, emailAccountId },
-    });
-    if (count === 0) throw new SafeError("Routine not found");
+    await deleteRoutine({ emailAccountId, routineId: id });
   });
 
 export const runRoutineNowAction = actionClient

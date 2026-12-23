@@ -1,10 +1,10 @@
 ---
 title: 'Organizations'
-description: 'Invite teammates, manage roles, share assistant rules, and view consented team analytics.'
+description: 'Invite teammates, manage roles, share assistant rules and routines, and view consented team analytics.'
 icon: 'users'
 ---
 
-Organizations let a team manage membership, distribute shared assistant rules, and review aggregate usage. Each email account can belong to only one organization at a time.
+Organizations let a team manage membership, share assistant rules and routines, and review aggregate usage. Each email account can belong to only one organization at a time.
 
 ## Create an organization
 
@@ -20,8 +20,8 @@ The creator becomes the organization **Owner**.
 | Role | Access |
 | --- | --- |
 | **Owner** | All admin abilities, plus transferring ownership. |
-| **Admin** | Invite and remove members, change non-owner roles, manage organization rules, and view analytics that members have shared. |
-| **Member** | View the member list and use organization-managed rules in their own account. |
+| **Admin** | Invite and remove members, change non-owner roles, manage organization rules and routines, and view analytics that members have shared. |
+| **Member** | View the member list and use organization-managed rules and routines in their own account. |
 
 After a transfer, the previous owner becomes an admin.
 
@@ -47,9 +47,28 @@ Owners and admins can open **Rules** and create assistant rules that are copied 
 - The rule only runs for a member when both the organization-level rule and that member's copy are enabled.
 - Deleting an organization rule removes it for all members.
 
-Messaging-channel actions are not supported in organization rules; configure those actions in each member's own rules instead.
+**Notify in chat apps** sends the notification to each member's own connected Slack, Microsoft Teams, or Telegram. Members without one skip that step. Drafting replies in chat apps isn't available in organization rules; members can set that up in their own rules.
 
 Because organization rules act on every member's inbox, test a rule's conditions before rolling it out organization-wide.
+
+## Create organization routines
+
+Owners and admins can schedule [routines](/essentials/routines), such as a morning briefing, for every member:
+
+1. Open **My Organization** from the account menu, then **Routines**.
+2. Pick a template, or choose **Start from scratch**. Once you have a routine, use **New routine** above the list instead.
+3. Set the name, instructions, days, and time, and choose whether to also send each result by email or to chat apps.
+4. Select **Create routine**.
+
+An organization can have up to 10 routines.
+
+- A routine reviews each member's own inbox, calendar, and follow-ups, at the set time in that member's time zone.
+- Results are saved to a chat only that member can see. The Routines tab shows how many members have a routine on, never what it found.
+- Email goes to each member's own address. Chat apps means the ones each member has connected, where **Routines** is turned on.
+- New members get the current routines when they join.
+- Members can turn a routine off for themselves, but can't edit or delete it.
+- A routine only runs for members with an active premium plan.
+- Deleting a routine removes it for all members. Results they already have stay in their chats.
 
 ## Analytics and privacy
 
@@ -65,13 +84,13 @@ Granting analytics access does not give an admin the ability to read the member'
 
 Confirm that it has not expired and that the signed-in account exactly matches the invited email. The recipient must leave any other organization before joining.
 
-### Rules or Analytics tabs are missing
+### Rules, Routines, or Analytics tabs are missing
 
 Those tabs are limited to owners and admins. Ask an owner or admin to update your role if appropriate.
 
-### A member cannot edit a rule
+### A member cannot edit a rule or routine
 
-Rules labeled **Managed by organization** can only be edited by an owner or admin from the organization's Rules tab. The member can still enable or disable their own copy.
+Rules labeled **Managed by organization** and routines labeled **Organization** can only be edited by an owner or admin, from the organization's Rules and Routines tabs. The member can still turn their own copy on or off.
 
 ### A member's analytics are unavailable
 

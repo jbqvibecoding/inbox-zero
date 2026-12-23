@@ -6,6 +6,7 @@ import { getUserPremium } from "@/utils/user/get";
 import { enqueueAutomationJobRun } from "@/utils/automation-jobs/enqueue";
 import {
   createRoutineAction,
+  deleteRoutineAction,
   runRoutineNowAction,
   updateRoutineAction,
 } from "@/utils/actions/routines";
@@ -193,6 +194,25 @@ describe("routine actions", () => {
     });
   });
 
+  it("refuses to change or delete the organization's routines", async () => {
+    prisma.automationJob.findFirst.mockResolvedValue(
+      createExistingRoutine({ organizationRoutineId: "org-routine-1" }),
+    );
+
+    const updated = await updateRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      id: "routine-1",
+      enabled: false,
+    });
+    const deleted = await deleteRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      id: "routine-1",
+    });
+
+    expect(updated?.serverError).toContain("managed by your organization");
+    expect(deleted?.serverError).toContain("managed by your organization");
+    expect(prisma.automationJob.update).not.toHaveBeenCalled();
+    expect(prisma.automationJob.delete).not.toHaveBeenCalled();
+  });
+
   it("queues a run now, but not while one is already in progress", async () => {
     prisma.automationJob.findFirst.mockResolvedValue({
       id: "routine-1",
@@ -238,6 +258,7 @@ function createExistingRoutine(
     cronExpression: string;
     timezone: string | null;
     chatId: string | null;
+    organizationRoutineId: string | null;
   }> = {},
 ) {
   return {
@@ -247,6 +268,7 @@ function createExistingRoutine(
     cronExpression: "0 8 * * 1-5",
     timezone: null,
     chatId: null,
+    organizationRoutineId: null,
     emailAccount: { timezone: "America/Los_Angeles" },
     ...overrides,
   } as never;

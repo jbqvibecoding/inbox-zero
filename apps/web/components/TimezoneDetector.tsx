@@ -66,8 +66,10 @@ export function TimezoneDetector({
           analytics.captureAction("timezone_auto_set", {
             detected_timezone: input.timezone,
           });
-          onTimezoneChange?.();
         }
+        // Even when the app shell filled it in first: this page loaded its
+        // data before there was one.
+        onTimezoneChange?.();
         mutate();
       },
       onError: () => {

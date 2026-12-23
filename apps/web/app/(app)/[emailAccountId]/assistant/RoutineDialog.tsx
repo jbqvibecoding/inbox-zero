@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
-import { Controller, useForm } from "react-hook-form";
+import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useAction } from "next-safe-action/hooks";
 import type { GetRoutinesResponse } from "@/app/api/user/routines/route";
-import { ErrorMessage, ExplainText, Input } from "@/components/Input";
-import { TimePicker } from "@/components/TimePicker";
-import { Toggle } from "@/components/Toggle";
+import {
+  RoutineDeliveryFields,
+  RoutineScheduleFields,
+  RoutineTextFields,
+} from "@/components/routines/RoutineFormFields";
+import type { RoutineDraft } from "@/components/routines/RoutineTemplates";
 import { toastError, toastSuccess } from "@/components/Toast";
 import { Button } from "@/components/ui/button";
 import {
@@ -18,13 +21,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
 import { useAccount } from "@/providers/EmailAccountProvider";
 import {
@@ -35,32 +31,14 @@ import {
   type CreateRoutineBody,
   createRoutineBody,
 } from "@/utils/actions/routines.validation";
-import {
-  ROUTINE_WEEKDAYS,
-  type RoutineDay,
-} from "@/utils/automation-jobs/schedule";
+import { ROUTINE_WEEKDAYS } from "@/utils/automation-jobs/schedule";
 import { getActionErrorMessage } from "@/utils/error";
 
 type Routine = GetRoutinesResponse["routines"][number];
 
-export type RoutineDraft = Pick<
-  CreateRoutineBody,
-  "name" | "prompt" | "days" | "time"
->;
-
 export type RoutineEditorState =
   | { mode: "create"; draft: RoutineDraft }
   | { mode: "edit"; routine: Routine };
-
-const DAY_CHIPS: Array<{ day: RoutineDay; label: string }> = [
-  { day: "mon", label: "Mon" },
-  { day: "tue", label: "Tue" },
-  { day: "wed", label: "Wed" },
-  { day: "thu", label: "Thu" },
-  { day: "fri", label: "Fri" },
-  { day: "sat", label: "Sat" },
-  { day: "sun", label: "Sun" },
-];
 
 export function RoutineDialog({
   state,
@@ -144,6 +122,8 @@ export function RoutineDialog({
   };
 
   const isPinnedToOtherTimezone = !!routine && routine.timezone !== timezone;
+  // Kept for a routine already sending to chat, so it can be turned off.
+  const hasChatAppsChoice = canUseChatApps || !!routine?.sendToChat;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -157,85 +137,18 @@ export function RoutineDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-          <Input
-            type="text"
-            name="name"
-            label="Name"
-            registerProps={register("name")}
-            error={errors.name}
-          />
-
-          <Input
-            type="text"
-            name="prompt"
-            label="Instructions"
-            autosizeTextarea
-            rows={3}
-            maxRows={8}
-            placeholder="Tell me what needs my attention right now."
-            explainText="What should this routine look for? Leave empty for a general check of what needs you."
-            registerProps={register("prompt")}
-            error={errors.prompt}
-          />
+          <RoutineTextFields register={register} errors={errors} />
 
           {isEditingSchedule ? (
-            <div className="space-y-3">
-              <div className="space-y-2">
-                <Label>Days</Label>
-                <Controller
-                  name="days"
-                  control={control}
-                  render={({ field }) => (
-                    <div className="flex flex-wrap gap-1.5">
-                      {DAY_CHIPS.map(({ day, label }) => {
-                        const selected = field.value.includes(day);
-                        return (
-                          <Button
-                            key={day}
-                            type="button"
-                            size="xs-2"
-                            variant={selected ? "default" : "outline"}
-                            className="w-11"
-                            aria-pressed={selected}
-                            onClick={() =>
-                              field.onChange(
-                                selected
-                                  ? field.value.filter((d) => d !== day)
-                                  : [...field.value, day],
-                              )
-                            }
-                          >
-                            {label}
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  )}
-                />
-                {errors.days?.message && (
-                  <ErrorMessage message={errors.days.message} />
-                )}
-              </div>
-              <Controller
-                name="time"
-                control={control}
-                render={({ field }) => (
-                  <TimePicker
-                    id="routine-time"
-                    value={field.value}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-              {errors.time?.message && (
-                <ErrorMessage message={errors.time.message} />
-              )}
-              <ExplainText>
-                {isPinnedToOtherTimezone
+            <RoutineScheduleFields
+              control={control}
+              errors={errors}
+              timezoneNote={
+                isPinnedToOtherTimezone
                   ? `Runs on ${routine.timezone} time. A new day or time moves it to your timezone, ${timezone}.`
-                  : `Times are in your timezone, ${timezone}.`}
-              </ExplainText>
-            </div>
+                  : `Times are in your timezone, ${timezone}.`
+              }
+            />
           ) : (
             <div className="space-y-2">
               <Label>Schedule</Label>
@@ -257,62 +170,14 @@ export function RoutineDialog({
             </div>
           )}
 
-          <div className="space-y-2">
-            <Label>Also send to</Label>
-            <ExplainText>
-              Every result is saved to the routine's own chat, where you can ask
-              about it.
-            </ExplainText>
-            <div className="rounded-md border">
-              <Controller
-                name="sendEmail"
-                control={control}
-                render={({ field }) => (
-                  <Item size="sm">
-                    <ItemContent>
-                      <ItemTitle>Email</ItemTitle>
-                      <ItemDescription>{userEmail}</ItemDescription>
-                    </ItemContent>
-                    <ItemActions>
-                      <Toggle
-                        name="sendEmail"
-                        ariaLabel="Send by email"
-                        enabled={field.value}
-                        onChange={field.onChange}
-                      />
-                    </ItemActions>
-                  </Item>
-                )}
-              />
-              {/* Kept for a routine already sending to chat, so it can be turned off. */}
-              {(canUseChatApps || routine?.sendToChat) && (
-                <Controller
-                  name="sendToChat"
-                  control={control}
-                  render={({ field }) => (
-                    <Item size="sm" className="border-t">
-                      <ItemContent>
-                        <ItemTitle>Chat apps</ItemTitle>
-                        <ItemDescription>
-                          {chatAppNames.length > 0
-                            ? chatAppNames.join(", ")
-                            : "Turn on Routines for a chat app on this tab first."}
-                        </ItemDescription>
-                      </ItemContent>
-                      <ItemActions>
-                        <Toggle
-                          name="sendToChat"
-                          ariaLabel="Send to chat apps"
-                          enabled={field.value}
-                          onChange={field.onChange}
-                        />
-                      </ItemActions>
-                    </Item>
-                  )}
-                />
-              )}
-            </div>
-          </div>
+          <RoutineDeliveryFields
+            control={control}
+            note="Every result is saved to the routine's own chat, where you can ask about it."
+            emailDescription={userEmail}
+            chatAppsDescription={
+              hasChatAppsChoice ? getChatAppsDescription(chatAppNames) : null
+            }
+          />
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
@@ -325,6 +190,13 @@ export function RoutineDialog({
         </form>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function getChatAppsDescription(chatAppNames: string[]) {
+  return (
+    chatAppNames.join(", ") ||
+    "Turn on Routines for a chat app on this tab first."
   );
 }
 

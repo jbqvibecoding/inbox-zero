@@ -35,6 +35,7 @@ import {
   isGoogleOauthEmulationEnabled,
 } from "@/utils/gmail/oauth";
 import { createScopedLogger } from "@/utils/logger";
+import { syncOrganizationForNewMember } from "@/utils/organizations/new-member";
 import {
   getMicrosoftOauthDiscoveryUrl,
   isMicrosoftEmulationEnabled,
@@ -932,23 +933,26 @@ async function autoJoinOrganization(emailAccountId: string) {
 
   const organizationId = orgs[0].id;
 
-  const member = await prisma.member.upsert({
-    where: { emailAccountId },
-    update: {},
-    create: {
-      organizationId,
-      emailAccountId,
-      role: "member",
-      allowOrgAdminAnalytics: env.AUTO_ENABLE_ORG_ANALYTICS,
-    },
-    select: { id: true, createdAt: true },
+  const { count } = await prisma.member.createMany({
+    data: [
+      {
+        organizationId,
+        emailAccountId,
+        role: "member",
+        allowOrgAdminAnalytics: env.AUTO_ENABLE_ORG_ANALYTICS,
+      },
+    ],
+    skipDuplicates: true,
   });
+  // Already a member, such as after reconnecting the account.
+  if (count === 0) return;
 
   logger.info("[autoJoinOrganization] Auto-joined user to organization", {
     emailAccountId,
     organizationId,
-    memberId: member.id,
   });
+
+  after(() => syncOrganizationForNewMember({ organizationId, emailAccountId }));
 }
 
 function scheduleEmailWatchesAfterLink(userId: string) {

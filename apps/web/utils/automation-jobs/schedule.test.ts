@@ -80,6 +80,15 @@ describe("describeRoutineSchedule", () => {
     ).toBe("Weekdays at 9:00 AM and 2:00 PM UTC");
   });
 
+  it("leaves the timezone out for a routine that runs on each member's clock", () => {
+    expect(
+      describeRoutineSchedule({
+        cronExpression: "0 8 * * 1-5",
+        timezone: null,
+      }),
+    ).toBe("Weekdays at 8:00 AM");
+  });
+
   it("names single and listed days", () => {
     expect(
       describeRoutineSchedule({

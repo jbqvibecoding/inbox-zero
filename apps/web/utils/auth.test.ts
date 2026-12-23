@@ -9,6 +9,7 @@ import { saveTokens } from "@/utils/auth/save-tokens";
 import { createOutlookClient } from "@/utils/outlook/client";
 import { fetchGoogleOpenIdProfile } from "@/utils/gmail/oauth";
 import { ensureEmailAccountsWatched } from "@/utils/email/watch-manager";
+import { syncOrganizationForNewMember } from "@/utils/organizations/new-member";
 import {
   betterAuthConfig,
   handleLinkAccount,
@@ -17,8 +18,9 @@ import {
 import prisma from "@/utils/__mocks__/prisma";
 import { clearAccountDisconnectedErrorIfResolved } from "@/utils/error-messages";
 
-const { mockAfter } = vi.hoisted(() => ({
+const { mockAfter, mockEnv } = vi.hoisted(() => ({
   mockAfter: vi.fn(),
+  mockEnv: { autoJoinOrganization: false },
 }));
 
 vi.mock("better-auth", () => {
@@ -46,6 +48,20 @@ vi.mock("better-auth", () => {
   };
 });
 vi.mock("@/utils/prisma");
+vi.mock("@/env", async (importActual) => {
+  const { env } = await importActual<typeof import("@/env")>();
+  return {
+    env: {
+      ...env,
+      get AUTO_JOIN_ORGANIZATION_ENABLED() {
+        return mockEnv.autoJoinOrganization;
+      },
+    },
+  };
+});
+vi.mock("@/utils/organizations/new-member", () => ({
+  syncOrganizationForNewMember: vi.fn(),
+}));
 vi.mock("better-auth/cookies", async (importActual) => ({
   ...(await importActual<typeof import("better-auth/cookies")>()),
   setSessionCookie: vi.fn(),
@@ -395,6 +411,7 @@ describe("saveTokens", () => {
 describe("handleLinkAccount", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockEnv.autoJoinOrganization = false;
   });
 
   it.each([
@@ -637,6 +654,37 @@ describe("handleLinkAccount", () => {
     expect(ensureEmailAccountsWatched).toHaveBeenCalledWith({
       userIds: ["user_1"],
       logger: expect.anything(),
+    });
+  });
+
+  it("gives an auto-joined member the organization's rules and routines, once", async () => {
+    mockEnv.autoJoinOrganization = true;
+    mockGoogleProfile();
+    prisma.emailAccount.findUnique.mockResolvedValue(null);
+    prisma.user.findUnique.mockResolvedValue({
+      email: "user@example.com",
+      name: "Test User",
+      image: null,
+    } as Awaited<ReturnType<typeof prisma.user.findUnique>>);
+    prisma.$transaction.mockResolvedValue([
+      { id: "email_account_1" },
+      { id: "account_1" },
+    ] as never);
+    prisma.organization.findMany.mockResolvedValue([{ id: "org_1" }] as never);
+    prisma.member.createMany
+      .mockResolvedValueOnce({ count: 1 })
+      .mockResolvedValueOnce({ count: 0 });
+    vi.mocked(ensureEmailAccountsWatched).mockResolvedValue([]);
+
+    await handleLinkAccount(getGoogleAccount());
+    // Linking again, such as to reconnect, finds the existing membership.
+    await handleLinkAccount(getGoogleAccount());
+    for (const [callback] of mockAfter.mock.calls) await callback();
+
+    expect(syncOrganizationForNewMember).toHaveBeenCalledOnce();
+    expect(syncOrganizationForNewMember).toHaveBeenCalledWith({
+      organizationId: "org_1",
+      emailAccountId: "email_account_1",
     });
   });
 

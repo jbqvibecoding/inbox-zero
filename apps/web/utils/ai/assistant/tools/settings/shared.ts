@@ -297,6 +297,7 @@ export type AccountSettingsSnapshot = {
       sendEmail: boolean;
       sendToChat: boolean;
       nextRunAt: string | null;
+      managedByOrganization?: true;
     }>;
   };
   draftKnowledgeBase: {
@@ -404,6 +405,7 @@ const routineSnapshotSelect = {
   sendEmail: true,
   sendToChat: true,
   nextRunAt: true,
+  organizationRoutineId: true,
 } satisfies Prisma.AutomationJobSelect;
 
 const readOnlyCapabilities = [
@@ -853,7 +855,7 @@ export function getWritableCapabilities(snapshot: AccountSettingsSnapshot) {
       value: snapshot.routines,
       writePaths: ["assistant.routines.create", "assistant.routines.update"],
       description:
-        "Scheduled AI briefings on the user's inbox, calendar and follow-ups. assistant.routines.create takes { name, instructions?, days, time, sendEmail?, sendToChat? }. assistant.routines.update takes { id } plus only the fields to change, and enabled to turn a routine on or off. days are mon, tue, wed, thu, fri, sat, sun; time is 24-hour HH:MM in timezone. sendToChat goes to every app in chatApps; when both delivery fields are left out, a new routine uses chat if chatApps is not empty, otherwise email. Every result is also saved to the routine's own chat thread in the app, so both delivery fields can be false. sendToChat needs at least one app in chatApps. Routines can only be deleted in the Routines tab.",
+        "Scheduled AI briefings on the user's inbox, calendar and follow-ups. assistant.routines.create takes { name, instructions?, days, time, sendEmail?, sendToChat? }. assistant.routines.update takes { id } plus only the fields to change, and enabled to turn a routine on or off. days are mon, tue, wed, thu, fri, sat, sun; time is 24-hour HH:MM in timezone. sendToChat goes to every app in chatApps; when both delivery fields are left out, a new routine uses chat if chatApps is not empty, otherwise email. Every result is also saved to the routine's own chat thread in the app, so both delivery fields can be false. sendToChat needs at least one app in chatApps. Routines with managedByOrganization belong to the user's organization: they can only be turned on or off, by the user, in the Routines tab. Routines can only be deleted in the Routines tab.",
     },
     {
       path: "assistant.draftKnowledgeBase",
@@ -1026,6 +1028,7 @@ export async function loadAccountSettingsSnapshot(emailAccountId: string) {
           sendEmail: routine.sendEmail,
           sendToChat: routine.sendToChat,
           nextRunAt: routine.enabled ? routine.nextRunAt.toISOString() : null,
+          ...(routine.organizationRoutineId && { managedByOrganization: true }),
         };
       }),
     },
@@ -1072,7 +1075,10 @@ function resolveRoutineCreate({
   value: z.infer<typeof routineCreateSchema>;
   pendingCreates: number;
 }) {
-  if (snapshot.routines.length + pendingCreates >= MAX_ROUTINES) {
+  const routineCount = snapshot.routines.filter(
+    (routine) => !routine.managedByOrganization,
+  ).length;
+  if (routineCount + pendingCreates >= MAX_ROUTINES) {
     return {
       error: `The user already has ${MAX_ROUTINES} routines, the most allowed. They can delete one in the Routines tab.`,
     };
@@ -1115,6 +1121,12 @@ function resolveRoutineUpdate({
   if (!routine) {
     return {
       error: `Routine "${value.id}" does not exist. Use an id from assistant.routines.`,
+    };
+  }
+  if (routine.managedByOrganization) {
+    return {
+      error:
+        "This routine is managed by the user's organization. They can turn it on or off in the Routines tab.",
     };
   }
 

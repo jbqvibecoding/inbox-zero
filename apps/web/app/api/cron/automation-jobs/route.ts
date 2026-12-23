@@ -16,6 +16,8 @@ import { enqueueAutomationJobRun } from "@/utils/automation-jobs/enqueue";
 export const maxDuration = 300;
 
 const BATCH_SIZE = 100;
+// Leaves time to finish the last batch before the route is cut off.
+const TIME_BUDGET_MS = 4 * 60_000;
 
 export const GET = withError("cron/automation-jobs", async (request) => {
   if (!hasCronSecret(request)) {
@@ -41,7 +43,32 @@ export const POST = withError("cron/automation-jobs", async (request) => {
   return NextResponse.json(result);
 });
 
+// An organization's routine comes due for all of its members in a timezone at
+// once. A run that waits more than an hour is skipped, so one batch per call
+// would leave members of a large organization without theirs.
 async function enqueueDueAutomationJobs(logger: Logger) {
+  const deadline = Date.now() + TIME_BUDGET_MS;
+  const total = { due: 0, claimed: 0, queued: 0, skipped: 0, failed: 0 };
+
+  while (Date.now() < deadline) {
+    const batch = await enqueueDueBatch(logger);
+    total.due += batch.due;
+    total.claimed += batch.claimed;
+    total.queued += batch.queued;
+    total.skipped += batch.skipped;
+    total.failed += batch.failed;
+
+    // Only claimed jobs stop being due, so without any the same batch would
+    // come back.
+    if (batch.due < BATCH_SIZE || batch.claimed === 0) break;
+  }
+
+  logger.info("Finished enqueueing due automation jobs", total);
+
+  return total;
+}
+
+async function enqueueDueBatch(logger: Logger) {
   const now = new Date();
 
   const dueJobs = await prisma.automationJob.findMany({
@@ -121,14 +148,6 @@ async function enqueueDueAutomationJobs(logger: Logger) {
       }
     }
   }
-
-  logger.info("Finished enqueueing due automation jobs", {
-    due: dueJobs.length,
-    claimed,
-    queued,
-    skipped,
-    failed,
-  });
 
   return {
     due: dueJobs.length,

@@ -784,6 +784,44 @@ describe("runRules draft attribution persistence", () => {
     expect(createdActionsByRule.get("channel-rule")).toEqual([]);
   });
 
+  it("sends an organization rule's notification to each chat app the member has connected", async () => {
+    const actions = [
+      getAction({ id: "label", type: ActionType.LABEL, label: "Urgent" }),
+      getAction({
+        id: "notify",
+        type: ActionType.NOTIFY_MESSAGING_CHANNEL,
+        messagingChannelId: null,
+      }),
+    ];
+    const rule = createRule("org-rule-copy", null, actions);
+    rule.organizationRuleId = "org-rule-1";
+    mockMatchingRules([{ rule, matchReasons: [] }]);
+    prisma.executedRule.findFirst.mockResolvedValue(null);
+    vi.mocked(getActionItemsWithAiArgs).mockResolvedValue(actions);
+    const createSpy = mockExecutedRuleCreate({ rule });
+
+    prisma.messagingChannel.findMany.mockResolvedValue([
+      { id: "slack" },
+      { id: "telegram" },
+    ] as never);
+    await runRulesWithDefaults({ rules: [rule] });
+    prisma.messagingChannel.findMany.mockResolvedValue([]);
+    await runRulesWithDefaults({ rules: [rule] });
+
+    const [withApps, withoutApps] = createSpy.mock.calls.map(([args]) => {
+      const created = args.data.actionItems?.createMany?.data;
+      return [created ?? []]
+        .flat()
+        .map(({ type, messagingChannelId }) => [type, messagingChannelId]);
+    });
+    expect(withApps).toEqual([
+      [ActionType.LABEL, null],
+      [ActionType.NOTIFY_MESSAGING_CHANNEL, "slack"],
+      [ActionType.NOTIFY_MESSAGING_CHANNEL, "telegram"],
+    ]);
+    expect(withoutApps).toEqual([[ActionType.LABEL, null]]);
+  });
+
   it("returns the final status after immediate actions execute", async () => {
     const draftRule = createRule("draft-rule", SystemType.TO_REPLY, [
       getAction({

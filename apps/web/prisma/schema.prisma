@@ -337,6 +337,7 @@ model Organization {
   sessions      Session[]
   invitations   Invitation[]
   rules         OrganizationRule[]
+  routines      OrganizationRoutine[]
   conversations Conversation[]
 }
 
@@ -392,6 +393,29 @@ model OrganizationRuleAction {
   staticAttachments Json?
 
   @@index([organizationRuleId])
+}
+
+// Org-managed routine, copied into a normal AutomationJob per member so each
+// copy runs on that member's inbox and clock.
+model OrganizationRoutine {
+  id        String   @id @default(cuid())
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  enabled Boolean @default(true)
+
+  name           String
+  prompt         String? @db.Text
+  cronExpression String // On each member's wall clock
+  sendEmail      Boolean @default(false)
+  sendToChat     Boolean @default(false)
+
+  memberRoutines AutomationJob[]
+
+  @@unique([organizationId, name])
 }
 
 model Member {
@@ -1941,10 +1965,19 @@ model AutomationJob {
   chatId String? @unique
   chat   Chat?   @relation(fields: [chatId], references: [id], onDelete: SetNull)
 
+  // Set on a member's copy of an organization routine, where
+  // organizationRoutineMemberEnabled is the member's opt-in and
+  // enabled = OrganizationRoutine.enabled && organizationRoutineMemberEnabled.
+  organizationRoutineId            String?
+  organizationRoutine              OrganizationRoutine? @relation(fields: [organizationRoutineId], references: [id], onDelete: Cascade)
+  organizationRoutineMemberEnabled Boolean?
+
   runs AutomationJobRun[]
 
+  @@unique([emailAccountId, organizationRoutineId])
   @@index([emailAccountId, enabled, nextRunAt])
   @@index([enabled, nextRunAt])
+  @@index([organizationRoutineId])
 }
 
 model AutomationJobRun {

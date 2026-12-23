@@ -6,6 +6,7 @@ import {
   ActionType,
   ExecutedRuleStatus,
   GroupItemSource,
+  MessagingRoutePurpose,
   SystemType,
 } from "@/generated/prisma/enums";
 import type { Prisma, Rule } from "@/generated/prisma/client";
@@ -26,6 +27,7 @@ import { serializeMatchReasons } from "@/utils/ai/choose-rule/types";
 import { sanitizeActionFields } from "@/utils/action-item";
 import { shouldHoldForApproval } from "@/utils/action-approval";
 import { sendApprovalRequests } from "@/utils/messaging/approval-requests";
+import { getMessagingRouteWhere } from "@/utils/messaging/routes";
 import { extractEmailAddress } from "@/utils/email";
 import { filterNullProperties } from "@/utils";
 import { analyzeSenderPattern } from "@/utils/ai/choose-rule/analyze-sender-pattern";
@@ -404,6 +406,13 @@ async function executeMatchedRule(
     );
   }
 
+  if (rule.organizationRuleId) {
+    actionItems = await sendNotificationsToMemberChannels({
+      actionItems,
+      emailAccountId: emailAccount.id,
+    });
+  }
+
   actionItems = removeUnconfiguredMessagingChannelActions({
     actionItems,
     logger,
@@ -678,6 +687,49 @@ async function executeMatchedRule(
     status: finalStatus,
     createdAt: batchTimestamp,
   };
+}
+
+// An organization rule can't name a chat channel, because every member has
+// their own. Its notifications go to each app where the member has them on.
+async function sendNotificationsToMemberChannels<
+  TAction extends {
+    id: string;
+    type: ActionType;
+    messagingChannelId?: string | null;
+  },
+>({
+  actionItems,
+  emailAccountId,
+}: {
+  actionItems: TAction[];
+  emailAccountId: string;
+}): Promise<TAction[]> {
+  if (
+    !actionItems.some(
+      ({ type }) => type === ActionType.NOTIFY_MESSAGING_CHANNEL,
+    )
+  ) {
+    return actionItems;
+  }
+
+  const channels = await prisma.messagingChannel.findMany({
+    where: {
+      emailAccountId,
+      isConnected: true,
+      ...getMessagingRouteWhere(MessagingRoutePurpose.RULE_NOTIFICATIONS),
+    },
+    select: { id: true },
+  });
+
+  return actionItems.flatMap((action) =>
+    action.type === ActionType.NOTIFY_MESSAGING_CHANNEL
+      ? channels.map((channel) => ({
+          ...action,
+          id: `${action.id}-${channel.id}`,
+          messagingChannelId: channel.id,
+        }))
+      : [action],
+  );
 }
 
 function removeUnconfiguredMessagingChannelActions<

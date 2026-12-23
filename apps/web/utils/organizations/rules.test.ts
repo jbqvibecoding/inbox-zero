@@ -113,17 +113,17 @@ describe("assertOrganizationRuleActionsSupported", () => {
     mockEnv.deleteEmailActionEnabled = true;
   });
 
-  it("rejects messaging channel actions", () => {
+  it("allows notifying chat apps, but not drafting replies in them", () => {
     expect(() =>
       assertOrganizationRuleActionsSupported([
         { type: ActionType.NOTIFY_MESSAGING_CHANNEL },
       ]),
-    ).toThrow();
+    ).not.toThrow();
     expect(() =>
       assertOrganizationRuleActionsSupported([
         { type: ActionType.DRAFT_MESSAGING_CHANNEL },
       ]),
-    ).toThrow();
+    ).toThrow("can't draft replies there");
   });
 
   it("allows non-messaging actions", () => {

@@ -7,6 +7,7 @@ import type {
 import { useWatch } from "react-hook-form";
 import { ActionType } from "@/generated/prisma/enums";
 import { Input } from "@/components/Input";
+import { MutedText } from "@/components/Typography";
 import { Card } from "@/components/ui/card";
 import {
   Select,
@@ -110,7 +111,7 @@ function OrgActionCard({
         }
       >
         <FormControl>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[210px]">
             {selectedOption ? (
               <div className="flex items-center gap-2">
                 {SelectedIcon && <SelectedIcon className="size-4" />}
@@ -301,6 +302,15 @@ function renderOrgActionFields({
           registerProps={register(`actions.${index}.bcc`)}
         />
       </div>,
+    );
+  }
+
+  if (type === ActionType.NOTIFY_MESSAGING_CHANNEL) {
+    rows.push(
+      <MutedText key="notify">
+        Sent to the chat apps each member has connected. Members without one
+        skip this step.
+      </MutedText>,
     );
   }
 
