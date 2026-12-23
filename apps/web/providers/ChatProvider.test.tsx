@@ -77,9 +77,11 @@ vi.mock("@ai-sdk/react", () => ({
       sendMessage: (message: unknown, requestOptions?: { body?: unknown }) => {
         chatState.sentUnderIds.push(options.id);
         // Like the AI SDK, report request errors via onError and resolve.
-        return mockSendMessage(message, requestOptions).catch((error) => {
-          options.onError?.(error);
-        });
+        return mockSendMessage(message, requestOptions).catch(
+          (error: Error) => {
+            options.onError?.(error);
+          },
+        );
       },
       stop: mockChatStop,
       resumeStream: mockResumeStream,

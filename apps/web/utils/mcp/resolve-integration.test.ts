@@ -8,8 +8,8 @@ describe("resolveMcpIntegration", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     prisma.mcpConnection.findFirst.mockImplementation(
-      async (args) =>
-        ({
+      (args) =>
+        Promise.resolve({
           canWrite: args?.where?.emailAccountId === "account-with-write",
         }) as never,
     );

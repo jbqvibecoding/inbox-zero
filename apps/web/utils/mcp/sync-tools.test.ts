@@ -155,15 +155,14 @@ describe("syncMcpTools", () => {
 
       await syncMcpTools("linear", "email-account-1", logger);
 
-      const [{ data }] = prisma.mcpTool.createMany.mock.calls[0] as [
-        { data: { name: string; isWrite: boolean }[] },
-      ];
-      expect(data.map(({ name, isWrite }) => ({ name, isWrite }))).toEqual([
-        { name: "list_teams", isWrite: false },
-        { name: "get_issue", isWrite: false },
-        { name: "research", isWrite: false },
-        { name: "save_issue", isWrite: true },
-      ]);
+      expect(prisma.mcpTool.createMany).toHaveBeenCalledWith({
+        data: [
+          expect.objectContaining({ name: "list_teams", isWrite: false }),
+          expect.objectContaining({ name: "get_issue", isWrite: false }),
+          expect.objectContaining({ name: "research", isWrite: false }),
+          expect.objectContaining({ name: "save_issue", isWrite: true }),
+        ],
+      });
     });
 
     it("stores no write tools while the connection is read-only", async () => {
