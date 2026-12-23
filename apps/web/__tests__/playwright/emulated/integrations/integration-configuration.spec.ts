@@ -68,16 +68,24 @@ test("asks for permission to make changes in Linear, which starts read-only", as
   await connectMcpApp(emailAccountId, "linear");
   try {
     await openIntegrations(page);
-    const linearRow = getIntegrationRow(page, "Linear");
     await expect(
-      linearRow.getByText("Looks things up, but can't make changes"),
+      page.getByText("Looks things up, but can't make changes"),
     ).toBeVisible({ timeout: 60_000 });
     await capturePlaywrightCheckpoint(page, testInfo, "linear-read-only");
+
+    const allowChangesButton = page.getByRole("button", {
+      name: "Allow changes",
+    });
     await page.setViewportSize({ width: 390, height: 844 });
-    await linearRow.scrollIntoViewIfNeeded();
+    await allowChangesButton.scrollIntoViewIfNeeded();
+    await expect(
+      getIntegrationRow(page, "Linear").getByRole("button", {
+        name: "Integration actions",
+      }),
+    ).toBeInViewport({ ratio: 1 });
     await capturePlaywrightCheckpoint(page, testInfo, "linear-read-only-phone");
 
-    await linearRow.getByRole("button", { name: "Allow changes" }).click();
+    await allowChangesButton.click();
     await expect(page.getByText("Linear consent")).toBeVisible();
     expect(requestedAccess).toBe("write");
   } finally {

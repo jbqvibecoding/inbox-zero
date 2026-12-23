@@ -236,7 +236,7 @@ export function IntegrationRow({
 
   return (
     <>
-      <TableRow>
+      <TableRow className={clsx(canAllowChanges && "border-b-0")}>
         <TableCell className="w-full">
           <div className="flex items-center gap-3">
             <DomainIcon domain={integration.url} size={32} />
@@ -250,14 +250,6 @@ export function IntegrationRow({
               </div>
               {integration.description && (
                 <MutedText>{integration.description}</MutedText>
-              )}
-              {canAllowChanges && (
-                <>
-                  <MutedText className="mb-2">
-                    Looks things up, but can't make changes
-                  </MutedText>
-                  <ConnectIntegrationButton integration={integration} />
-                </>
               )}
             </div>
           </div>
@@ -352,6 +344,17 @@ export function IntegrationRow({
           )}
         </TableCell>
       </TableRow>
+
+      {canAllowChanges && (
+        <TableRow>
+          <TableCell colSpan={3} className="pl-[60px] pt-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <MutedText>Looks things up, but can't make changes</MutedText>
+              <ConnectIntegrationButton integration={integration} />
+            </div>
+          </TableCell>
+        </TableRow>
+      )}
 
       {expandedTools && tools.length > 0 && (
         <ToolsList tools={tools} onToggleTool={handleToggleTool} />
