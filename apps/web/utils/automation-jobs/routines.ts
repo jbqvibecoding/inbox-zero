@@ -19,13 +19,25 @@ export const MAX_ROUTINES = 10;
 const MANAGED_BY_ORGANIZATION_ERROR =
   "This routine is managed by your organization. You can turn it on or off, but only an organization admin can change it.";
 
+const NO_EMAIL_FILTER = {
+  emailFrom: null,
+  emailSubject: null,
+  emailCondition: null,
+};
+
 export type RoutineFields = {
   name: string;
   prompt?: string | null;
-  days: RoutineDay[];
-  time: string;
   sendEmail: boolean;
   sendToChat: boolean;
+};
+
+export type RoutineSchedule = { days: RoutineDay[]; time: string };
+
+type RoutineEmailFilter = {
+  emailFrom?: string | null;
+  emailSubject?: string | null;
+  emailCondition?: string | null;
 };
 
 export async function canUseRoutines(userId: string) {
@@ -45,7 +57,11 @@ export async function createRoutine({
 }: {
   emailAccountId: string;
   userId: string;
-  routine: RoutineFields;
+  routine: RoutineFields &
+    (
+      | ({ trigger: "schedule" } & RoutineSchedule)
+      | ({ trigger: "email" } & RoutineEmailFilter)
+    );
 }) {
   await assertCanUseRoutines(userId);
 
@@ -63,7 +79,8 @@ export async function createRoutine({
     throw new SafeError(`You can have up to ${MAX_ROUTINES} routines`);
   }
 
-  const cronExpression = buildRoutineCron(routine);
+  const cronExpression =
+    routine.trigger === "schedule" ? buildRoutineCron(routine) : null;
 
   return prisma.automationJob.create({
     data: {
@@ -72,20 +89,26 @@ export async function createRoutine({
       prompt: normalizeRoutinePrompt(routine.prompt),
       cronExpression,
       timezone: null,
+      ...(routine.trigger === "email"
+        ? getEmailFilter(routine)
+        : NO_EMAIL_FILTER),
       sendEmail: routine.sendEmail,
       sendToChat: routine.sendToChat,
-      nextRunAt: getNextAutomationJobRunAt({
-        cronExpression,
-        fromDate: new Date(),
-        timezone: getRoutineTimezone({ timezone: null }, emailAccount),
-      }),
+      nextRunAt: cronExpression
+        ? getNextAutomationJobRunAt({
+            cronExpression,
+            fromDate: new Date(),
+            timezone: getRoutineTimezone({ timezone: null }, emailAccount),
+          })
+        : null,
     },
     select: { id: true },
   });
 }
 
-// Premium is needed for any change that leaves the routine on, so a lapsed
-// user can still turn routines off.
+// Changes only the given fields: an empty email field is cleared. Premium is
+// needed for any change that leaves the routine on, so a lapsed user can still
+// turn routines off.
 export async function updateRoutine({
   emailAccountId,
   userId,
@@ -95,7 +118,11 @@ export async function updateRoutine({
   emailAccountId: string;
   userId: string;
   routineId: string;
-  changes: Partial<RoutineFields> & { enabled?: boolean };
+  changes: Partial<RoutineFields & RoutineSchedule> &
+    RoutineEmailFilter & {
+      enabled?: boolean;
+      trigger?: "schedule" | "email";
+    };
 }) {
   const existing = await prisma.automationJob.findFirst({
     where: { id: routineId, emailAccountId },
@@ -105,6 +132,9 @@ export async function updateRoutine({
       enabled: true,
       cronExpression: true,
       timezone: true,
+      emailFrom: true,
+      emailSubject: true,
+      emailCondition: true,
       chatId: true,
       organizationRoutineId: true,
       emailAccount: { select: { timezone: true } },
@@ -118,7 +148,12 @@ export async function updateRoutine({
   const enabled = changes.enabled ?? existing.enabled;
   if (enabled) await assertCanUseRoutines(userId);
 
-  const cronExpression = getUpdatedCron(existing.cronExpression, changes);
+  const trigger =
+    changes.trigger ?? (existing.cronExpression ? "schedule" : "email");
+  const startsOnEmail = trigger === "email";
+  const cronExpression = startsOnEmail
+    ? null
+    : getUpdatedCron(existing.cronExpression, changes);
   const scheduleChanged = cronExpression !== existing.cronExpression;
   // A new schedule is set on the user's own clock, which also moves a
   // check-in that was set up in UTC.
@@ -142,6 +177,16 @@ export async function updateRoutine({
       }),
       cronExpression,
       timezone,
+      ...(startsOnEmail
+        ? {
+            ...getEmailFilter({
+              emailFrom: changes.emailFrom ?? existing.emailFrom,
+              emailSubject: changes.emailSubject ?? existing.emailSubject,
+              emailCondition: changes.emailCondition ?? existing.emailCondition,
+            }),
+            nextRunAt: null,
+          }
+        : NO_EMAIL_FILTER),
       sendEmail: changes.sendEmail,
       sendToChat: changes.sendToChat,
       ...(nextRunAt && { nextRunAt }),
@@ -215,11 +260,26 @@ export function normalizeRoutinePrompt(prompt: string | null | undefined) {
   return prompt?.trim() || null;
 }
 
+function getEmailFilter(fields: RoutineEmailFilter) {
+  const filter = {
+    emailFrom: fields.emailFrom?.trim() || null,
+    emailSubject: fields.emailSubject?.trim() || null,
+    emailCondition: fields.emailCondition?.trim() || null,
+  };
+  if (!filter.emailFrom && !filter.emailSubject && !filter.emailCondition) {
+    throw new SafeError(
+      "Set a sender, a subject or a condition, so the routine doesn't run on every email",
+    );
+  }
+
+  return filter;
+}
+
 function getUpdatedCron(
   cronExpression: string | null,
-  changes: { days?: RoutineDay[]; time?: string },
+  changes: Partial<RoutineSchedule>,
 ) {
-  if (!changes.days && !changes.time) return cronExpression;
+  if (cronExpression && !changes.days && !changes.time) return cronExpression;
 
   const current = cronExpression ? parseRoutineCron(cronExpression) : null;
   const days = changes.days ?? current?.days;

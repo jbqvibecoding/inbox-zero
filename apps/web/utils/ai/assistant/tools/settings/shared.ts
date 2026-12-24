@@ -1104,7 +1104,10 @@ function resolveRoutineCreate({
   if (deliveryError) return { error: deliveryError };
 
   return {
-    operation: { type: "create", routine } satisfies RoutineOperation,
+    operation: {
+      type: "create",
+      routine: { ...routine, trigger: "schedule" },
+    } satisfies RoutineOperation,
     previous: null,
     next: routine,
     needsPremium: true,

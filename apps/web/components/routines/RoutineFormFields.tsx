@@ -31,10 +31,26 @@ const DAY_CHIPS: Array<{ day: RoutineDay; label: string }> = [
   { day: "sun", label: "Sun" },
 ];
 
+const INSTRUCTIONS_TEXT = {
+  schedule: {
+    placeholder: "Tell me what needs my attention right now.",
+    explainText:
+      "What should this routine look for? Leave empty for a general check of what needs attention.",
+  },
+  email: {
+    placeholder:
+      "Tell me who this is from, what they want, and what I should do next.",
+    explainText:
+      "What should this routine tell you about the email? Leave empty for who it's from, what they want, and what to do next.",
+  },
+};
+
 export function RoutineTextFields({
+  trigger,
   register,
   errors,
 }: {
+  trigger: CreateRoutineBody["trigger"];
   register: UseFormRegister<CreateRoutineBody>;
   errors: FieldErrors<CreateRoutineBody>;
 }) {
@@ -54,8 +70,7 @@ export function RoutineTextFields({
         autosizeTextarea
         rows={3}
         maxRows={8}
-        placeholder="Tell me what needs my attention right now."
-        explainText="What should this routine look for? Leave empty for a general check of what needs attention."
+        {...INSTRUCTIONS_TEXT[trigger]}
         registerProps={register("prompt")}
         error={errors.prompt}
       />

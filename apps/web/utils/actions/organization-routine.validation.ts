@@ -1,7 +1,7 @@
 import { z } from "zod";
-import { createRoutineBody } from "@/utils/actions/routines.validation";
+import { scheduledRoutineBody } from "@/utils/actions/routines.validation";
 
-export const createOrganizationRoutineBody = createRoutineBody.extend({
+export const createOrganizationRoutineBody = scheduledRoutineBody.extend({
   organizationId: z.string(),
 });
 
@@ -10,7 +10,7 @@ const organizationRoutineIdBody = z.object({
   organizationRoutineId: z.string(),
 });
 
-export const updateOrganizationRoutineBody = createRoutineBody.extend(
+export const updateOrganizationRoutineBody = scheduledRoutineBody.extend(
   organizationRoutineIdBody.shape,
 );
 

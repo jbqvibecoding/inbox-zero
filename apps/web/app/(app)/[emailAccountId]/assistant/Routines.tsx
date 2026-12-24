@@ -145,10 +145,11 @@ export function Routines() {
             <Card>
               <div className="flex items-center justify-between gap-3 border-b px-4 py-3 max-sm:flex-col max-sm:items-start">
                 <MutedText>
-                  Scheduled AI briefings on your inbox, calendar, and
-                  follow-ups.
+                  AI briefings on a schedule, or when an email you care about
+                  arrives.
                 </MutedText>
                 <NewRoutineMenu
+                  templates={ROUTINE_TEMPLATES}
                   disabled={!canCreateRoutine}
                   onPick={(draft) => setEditor({ mode: "create", draft })}
                 />
@@ -158,6 +159,7 @@ export function Routines() {
                   key={routine.id}
                   routine={routine}
                   accountTimezone={data.timezone}
+                  maxEmailRunsPerDay={data.maxEmailRunsPerDay}
                   chatAppNames={chatAppNames}
                   canUseRoutines={canUseRoutines}
                   onEdit={() => setEditor({ mode: "edit", routine })}
@@ -168,7 +170,8 @@ export function Routines() {
             </Card>
           ) : (
             <RoutineTemplates
-              description="On a schedule you choose, AI reviews your inbox, calendar, and follow-ups, then tells you only what needs you."
+              templates={ROUTINE_TEMPLATES}
+              description="On a schedule you choose, or when a matching email arrives, AI goes through your inbox and calendar and tells you only what you need."
               disabled={!canUseRoutines}
               onPick={(draft) => setEditor({ mode: "create", draft })}
             />
@@ -191,6 +194,7 @@ export function Routines() {
           key={editor.mode === "edit" ? editor.routine.id : "new"}
           state={editor}
           timezone={data.timezone}
+          maxEmailRunsPerDay={data.maxEmailRunsPerDay}
           chatAppNames={chatAppNames}
           canUseChatApps={canUseChatApps}
           onClose={() => setEditor(null)}
@@ -214,6 +218,7 @@ export function Routines() {
 function RoutineRow({
   routine,
   accountTimezone,
+  maxEmailRunsPerDay,
   chatAppNames,
   canUseRoutines,
   onEdit,
@@ -222,6 +227,7 @@ function RoutineRow({
 }: {
   routine: Routine;
   accountTimezone: string;
+  maxEmailRunsPerDay: number;
   chatAppNames: string[];
   canUseRoutines: boolean;
   onEdit: () => void;
@@ -259,7 +265,7 @@ function RoutineRow({
     {
       onSuccess: () => {
         toastSuccess({
-          description: `Running ${routine.name}. The result will be in its chat within a minute or two.`,
+          description: `Running ${routine.name}${routine.trigger === "email" ? " on the latest matching email" : ""}. The result will be in its chat within a minute or two.`,
         });
         onChanged();
       },
@@ -291,12 +297,12 @@ function RoutineRow({
           {routine.name}
           {organizationRoutine && <Badge color="blue">Organization</Badge>}
         </ItemTitle>
-        <ItemDescription>
-          {routine.scheduleDescription} ·{" "}
+        <ItemDescription className="line-clamp-4">
+          {routine.scheduleDescription ?? getEmailTriggerText(routine)} ·{" "}
           {getDeliveryText(routine, chatAppNames)}
         </ItemDescription>
-        <ItemDescription className="text-xs">
-          {getStatusText(routine, isRunning)}
+        <ItemDescription className="line-clamp-4 text-xs">
+          {getStatusText({ routine, isRunning, maxEmailRunsPerDay })}
           {routine.timezone !== accountTimezone &&
             ` · Set up in ${routine.timezone}. Edit the time to use ${accountTimezone}.`}
         </ItemDescription>
@@ -434,6 +440,21 @@ function getToggleBlockedReason(routine: Routine, canUseRoutines: boolean) {
   if (!routine.enabled && !canUseRoutines) return "Upgrade to turn routines on";
 }
 
+function getEmailTriggerText({
+  emailFrom,
+  emailSubject,
+  emailCondition,
+}: Routine) {
+  return [
+    "When an email arrives",
+    emailFrom && `from ${emailFrom}`,
+    emailSubject && `with “${emailSubject}” in the subject`,
+    emailCondition && `that meets “${emailCondition}”`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
+
 function getDeliveryText(routine: Routine, chatAppNames: string[]) {
   const destinations: string[] = [];
   if (routine.sendEmail) destinations.push("Email");
@@ -445,26 +466,41 @@ function getDeliveryText(routine: Routine, chatAppNames: string[]) {
     : text;
 }
 
-function getStatusText(routine: Routine, isRunning: boolean) {
+function getStatusText({
+  routine,
+  isRunning,
+  maxEmailRunsPerDay,
+}: {
+  routine: Routine;
+  isRunning: boolean;
+  maxEmailRunsPerDay: number;
+}) {
   if (isRunning) return "Running now…";
 
-  const lastRun = routine.lastRun;
-  const lastRunText = lastRun ? getLastRunText(lastRun) : null;
+  const lastRunText = getLastRunText(routine);
   if (!routine.enabled) {
     return lastRunText ? `Off · ${lastRunText}` : "Off";
   }
 
-  const nextRunText =
-    routine.nextRunAt &&
-    `Next ${formatInUserTimezone(
-      new Date(routine.nextRunAt),
+  const formatTime = (date: Date) =>
+    formatInUserTimezone(
+      new Date(date),
       routine.timezone,
       "EEE, MMM d 'at' h:mm a",
-    )}`;
-  return [nextRunText, lastRunText].filter(Boolean).join(" · ");
+    );
+  const { nextRunAt, emailRunLimitEndsAt } = routine;
+  const texts = [
+    nextRunAt && `Next ${formatTime(nextRunAt)}`,
+    emailRunLimitEndsAt &&
+      `Reached ${maxEmailRunsPerDay} runs in 24 hours. New emails are skipped until ${formatTime(emailRunLimitEndsAt)}`,
+    lastRunText,
+  ].filter(Boolean);
+  return texts.join(" · ") || "Hasn't run yet";
 }
 
-function getLastRunText(lastRun: NonNullable<Routine["lastRun"]>) {
+function getLastRunText({ lastRun, trigger }: Routine) {
+  if (!lastRun) return null;
+
   const when = formatDistanceToNow(new Date(lastRun.at), { addSuffix: true });
 
   switch (lastRun.status) {
@@ -473,7 +509,9 @@ function getLastRunText(lastRun: NonNullable<Routine["lastRun"]>) {
     case AutomationJobRunStatus.SKIPPED:
       return `Skipped ${when}${lastRun.skipReason ? `: ${lastRun.skipReason}` : ""}`;
     case AutomationJobRunStatus.FAILED:
-      return `Failed ${when}. It will try again at the next run.`;
+      return trigger === "email"
+        ? `Failed ${when}. The next matching email starts it again.`
+        : `Failed ${when}. It will try again at the next run.`;
     default:
       return null;
   }

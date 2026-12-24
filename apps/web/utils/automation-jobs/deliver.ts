@@ -9,9 +9,13 @@ import {
   MessagingProvider,
   MessagingRoutePurpose,
 } from "@/generated/prisma/enums";
-import type { RoutineResult } from "@/utils/ai/automation-jobs/routine-agent";
+import type {
+  RoutineEmailRef,
+  RoutineResult,
+} from "@/utils/ai/automation-jobs/routine-agent";
 import { sendAutomationMessage } from "@/utils/automation-jobs/messaging";
 import { SUPPORTED_AUTOMATION_MESSAGING_PROVIDERS } from "@/utils/automation-jobs/messaging-channel";
+import { getTriggerEmailSummary } from "@/utils/automation-jobs/trigger-email";
 import { formatInUserTimezone } from "@/utils/date";
 import { sendNotificationEmail } from "@/utils/email/send-notification-email";
 import type { Logger } from "@/utils/logger";
@@ -100,6 +104,12 @@ export async function deliverRoutine({
   now: Date;
   logger: Logger;
 }) {
+  const getUrl = (email: RoutineEmailRef) =>
+    getEmailUrlForOptionalMessage({
+      ...email,
+      emailAddress: emailAccount.email,
+      provider: emailAccount.provider,
+    });
   const message: FormattedRoutine = {
     routineName,
     formattedDate: formatInUserTimezone(
@@ -107,16 +117,16 @@ export async function deliverRoutine({
       emailAccount.timezone,
       "EEE, MMM d",
     ),
+    triggerEmail: result.triggerEmail
+      ? {
+          ...getTriggerEmailSummary(result.triggerEmail),
+          url: getUrl(result.triggerEmail),
+        }
+      : null,
     headline: result.headline,
-    items: result.items.map((item) => ({
-      text: item.text,
-      url: item.email
-        ? getEmailUrlForOptionalMessage({
-            ...item.email,
-            emailAddress: emailAccount.email,
-            provider: emailAccount.provider,
-          })
-        : null,
+    items: result.items.map(({ text, email }) => ({
+      text,
+      url: email ? getUrl(email) : null,
     })),
     manageUrl: `${env.NEXT_PUBLIC_BASE_URL.replace(/\/$/, "")}${prefixPath(emailAccount.id, "/automation?tab=routines")}`,
   };
@@ -137,6 +147,7 @@ export async function deliverRoutine({
       emailAccountId: emailAccount.id,
       routineName,
       formattedDate: message.formattedDate,
+      triggerEmail: message.triggerEmail,
       headline: message.headline,
       items: message.items,
     };
@@ -175,6 +186,7 @@ export async function deliverRoutine({
 type FormattedRoutine = {
   routineName: string;
   formattedDate: string;
+  triggerEmail: { from: string; subject: string; url: string | null } | null;
   headline: string;
   items: Array<{ text: string; url: string | null }>;
   manageUrl: string;
@@ -198,8 +210,16 @@ function formatRoutineText(
       .join("\n"),
   );
 
-  return [
+  const { triggerEmail } = message;
+  const heading = [
     `${escapeText(message.routineName)} · ${message.formattedDate}`,
+    triggerEmail &&
+      escapeText(`Email from ${triggerEmail.from}: ${triggerEmail.subject}`),
+    triggerEmail?.url && link(triggerEmail.url, "Open"),
+  ];
+
+  return [
+    heading.filter(Boolean).join("\n"),
     escapeText(message.headline),
     items.join("\n"),
     `${AI_NOTICE}\n${link(message.manageUrl, "Manage routines")}`,

@@ -15,6 +15,7 @@ const APPROVAL_WEBHOOK_ACTION_ID = `${APPROVAL_EXECUTED_RULE_ID}-webhook`;
 export const APPROVAL_STREAK_LENGTH = 5;
 const LEGACY_CHECK_IN_ID = "playwright-legacy-check-in";
 export const LEGACY_CHECK_IN_NAME = "Scheduled check-ins";
+const EMAIL_ROUTINE_ID = "playwright-email-routine";
 export const KNOWLEDGE_TITLE = "Playwright product context";
 export const UPDATED_KNOWLEDGE_TITLE = "Playwright customer context";
 
@@ -445,10 +446,53 @@ export async function seedLegacyCheckIn(emailAccountId: string) {
   );
 }
 
+export async function seedEmailRoutine(
+  emailAccountId: string,
+  { name, emailCondition }: { name: string; emailCondition: string },
+) {
+  await withClient((client) =>
+    client.query(
+      `INSERT INTO "AutomationJob"
+         (id, name, enabled, "emailCondition", "sendEmail", "sendToChat",
+          "emailAccountId", "createdAt", "updatedAt")
+       VALUES ($1, $2, true, $3, false, false, $4, CURRENT_TIMESTAMP,
+               CURRENT_TIMESTAMP)`,
+      [EMAIL_ROUTINE_ID, name, emailCondition, emailAccountId],
+    ),
+  );
+}
+
+export async function getEmailRoutineRuns() {
+  return withClient(async (client) => {
+    const result = await client.query<{ messageId: string; status: string }>(
+      `SELECT "messageId", status::text FROM "AutomationJobRun"
+       WHERE "automationJobId" = $1
+       ORDER BY "createdAt"`,
+      [EMAIL_ROUTINE_ID],
+    );
+    return result.rows;
+  });
+}
+
+export async function setSyncPosition(
+  emailAccountId: string,
+  historyId: string | null,
+) {
+  await withClient((client) =>
+    client.query(
+      `UPDATE "EmailAccount" SET "lastSyncedHistoryId" = $2 WHERE id = $1`,
+      [emailAccountId, historyId],
+    ),
+  );
+}
+
 export async function getRoutineStates(emailAccountId: string) {
   return withClient(async (client) => {
     const result = await client.query<{
-      cronExpression: string;
+      cronExpression: string | null;
+      emailCondition: string | null;
+      emailFrom: string | null;
+      emailSubject: string | null;
       enabled: boolean;
       hasNextRun: boolean;
       name: string;
@@ -457,8 +501,9 @@ export async function getRoutineStates(emailAccountId: string) {
       sendToChat: boolean;
       timezone: string | null;
     }>(
-      `SELECT name, enabled, prompt, "cronExpression", timezone, "sendEmail",
-              "sendToChat", "nextRunAt" > CURRENT_TIMESTAMP AS "hasNextRun"
+      `SELECT name, enabled, prompt, "cronExpression", timezone, "emailFrom",
+              "emailSubject", "emailCondition", "sendEmail", "sendToChat",
+              COALESCE("nextRunAt" > CURRENT_TIMESTAMP, false) AS "hasNextRun"
        FROM "AutomationJob"
        WHERE "emailAccountId" = $1
        ORDER BY "createdAt"`,
@@ -480,6 +525,12 @@ export async function getAccountTimezone(emailAccountId: string) {
 
 export async function cleanupRoutinesFixture(fixture: RoutinesFixture) {
   await withClient(async (client) => {
+    await client.query(
+      `DELETE FROM "Chat" WHERE id IN (
+         SELECT "chatId" FROM "AutomationJob" WHERE "emailAccountId" = $1
+       )`,
+      [fixture.emailAccountId],
+    );
     await client.query(
       `DELETE FROM "AutomationJob" WHERE "emailAccountId" = $1`,
       [fixture.emailAccountId],

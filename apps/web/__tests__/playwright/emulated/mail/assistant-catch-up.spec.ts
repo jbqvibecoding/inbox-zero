@@ -5,8 +5,10 @@ import { test } from "../playwright-test";
 import { isMicrosoftPlaywright } from "../mail-provider";
 import {
   conversationWithSubject,
+  deliverWebhook,
   insertInboxMailInConversation,
   openMail,
+  readProviderPosition,
   withClient,
 } from "./mail-test-helpers";
 
@@ -60,7 +62,11 @@ test("applies assistant archive after the mail client was stopped", async ({
       subject: ARRIVAL_SUBJECT,
       from: "assistant-fixture@example.com",
     });
-    await deliverWebhook(page, account.access_token, insertedMessageId);
+    await deliverWebhook(page, {
+      token: account.access_token,
+      messageId: insertedMessageId,
+      subscriptionId: RULE_ID,
+    });
     await expect
       .poll(
         () =>
@@ -272,50 +278,6 @@ async function readProviderAccount(emailAccountId: string) {
       throw new Error("Missing emulator account");
     return result.rows[0];
   });
-}
-
-async function readProviderPosition(page: Page, token: string) {
-  if (isMicrosoftPlaywright()) return null;
-  const response = await page.request.get(
-    `${process.env.GOOGLE_BASE_URL}/gmail/v1/users/me/profile`,
-    {
-      headers: { Authorization: `Bearer ${token}` },
-    },
-  );
-  expect(response.ok()).toBe(true);
-  return String((await response.json()).historyId);
-}
-
-async function deliverWebhook(page: Page, token: string, messageId: string) {
-  const microsoft = isMicrosoftPlaywright();
-  const endpoint = microsoft
-    ? "/api/outlook/webhook"
-    : `/api/google/webhook?token=${encodeURIComponent(process.env.GOOGLE_PUBSUB_VERIFICATION_TOKEN ?? "playwright-token")}`;
-  const data = microsoft
-    ? {
-        value: [
-          {
-            subscriptionId: RULE_ID,
-            clientState:
-              process.env.MICROSOFT_WEBHOOK_CLIENT_STATE ??
-              "playwright-microsoft-webhook",
-            changeType: "created",
-            resourceData: { id: messageId },
-          },
-        ],
-      }
-    : {
-        message: {
-          data: Buffer.from(
-            JSON.stringify({
-              emailAddress: process.env.PLAYWRIGHT_TEST_EMAIL,
-              historyId: await readProviderPosition(page, token),
-            }),
-          ).toString("base64"),
-        },
-      };
-  const response = await page.request.post(endpoint, { data });
-  expect(response.ok(), await response.text()).toBe(true);
 }
 
 async function providerMessageIsInInbox(

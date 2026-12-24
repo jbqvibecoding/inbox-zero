@@ -74,4 +74,29 @@ describe("sendRoutineEmail", () => {
       test: undefined,
     });
   });
+
+  it("links the email that started the routine and uses its subject", async () => {
+    await sendRoutineEmail({
+      from: "assistant@example.test",
+      to: "user@example.test",
+      idempotencyKey: "routine-run-run_2",
+      emailProps: {
+        baseUrl: "https://example.test",
+        emailAccountId: "account_1",
+        routineName: "Customer recap",
+        formattedDate: "Tue, Dec 16",
+        triggerEmail: {
+          from: "Dana Lee",
+          subject: "Renewal",
+          url: "https://mail.example.test/9",
+        },
+        headline: "Dana wants to renew.",
+        items: [],
+      },
+    });
+
+    const [message] = deliver.mock.calls[0];
+    expect(message.subject).toBe("Customer recap · Renewal");
+    expect(message.html).toContain("https://mail.example.test/9");
+  });
 });

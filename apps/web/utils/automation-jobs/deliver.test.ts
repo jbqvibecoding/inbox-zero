@@ -113,7 +113,10 @@ describe("getRoutineDestinations", () => {
 describe("deliverRoutine", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(sendAutomationMessage).mockResolvedValue({ messageId: "msg-1" });
+    vi.mocked(sendAutomationMessage).mockResolvedValue({
+      channelId: "target-1",
+      messageId: "msg-1",
+    });
     vi.mocked(sendNotificationEmail).mockResolvedValue();
   });
 
@@ -175,6 +178,36 @@ describe("deliverRoutine", () => {
     });
   });
 
+  it("says which email started the run, and names the notification after it", async () => {
+    const text = await deliver(
+      { email: true, chats: [createChat(MessagingProvider.SLACK)] },
+      {
+        triggerEmail: {
+          messageId: "m-9",
+          threadId: "t-9",
+          externalUrl: null,
+          from: "Ana <Ruiz> <ana@example.com>",
+          subject: "Renewal\r\n & pricing",
+          date: "2026-12-16T15:59:00.000Z",
+        },
+        headline: "Ana wants to renew.",
+        items: [],
+      },
+    );
+
+    const link =
+      "https://mail.google.com/mail/u/?authuser=user%40example.com#all/m-9";
+    expect(text).toContain(
+      `Wed, Dec 16\nEmail from Ana: Renewal & pricing\nOpen: ${link}\n\nAna wants to renew.`,
+    );
+    expect(vi.mocked(sendAutomationMessage).mock.calls[0][0].text).toContain(
+      `Email from Ana: Renewal &amp; pricing\n<${link}|Open>\n\nAna wants to renew.`,
+    );
+    expect(vi.mocked(sendNotificationEmail).mock.calls[0][0].subject).toBe(
+      "Morning briefing · Renewal & pricing",
+    );
+  });
+
   it("counts the run as delivered when only some destinations fail", async () => {
     vi.mocked(sendAutomationMessage).mockRejectedValueOnce(
       new Error("Slack is down"),
@@ -207,14 +240,17 @@ describe("deliverRoutine", () => {
   });
 });
 
+type Destinations = Parameters<typeof deliverRoutine>[0]["destinations"];
+
 function deliver(
-  destinations: Parameters<typeof deliverRoutine>[0]["destinations"],
+  destinations: Destinations,
+  routineResult: RoutineResult = result,
 ) {
   return deliverRoutine({
     destinations,
     runId: "run-1",
     routineName: "Morning briefing",
-    result,
+    result: routineResult,
     emailAccount,
     now,
     logger,
@@ -223,7 +259,10 @@ function deliver(
 
 function createChat(provider: MessagingProvider) {
   const channel = createChannel({ id: provider.toLowerCase(), provider });
-  return { channel, route: channel.routes[0] };
+  return {
+    channel,
+    route: channel.routes[0],
+  } as Destinations["chats"][number];
 }
 
 function createChannel(

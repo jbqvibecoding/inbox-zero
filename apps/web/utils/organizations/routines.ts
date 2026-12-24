@@ -8,6 +8,7 @@ import {
   assertCanUseRoutines,
   normalizeRoutinePrompt,
   type RoutineFields,
+  type RoutineSchedule,
 } from "@/utils/automation-jobs/routines";
 import { buildRoutineCron } from "@/utils/automation-jobs/schedule";
 import { SafeError } from "@/utils/error";
@@ -17,12 +18,14 @@ import { getAccountTimezone } from "@/utils/timezone";
 
 export const MAX_ORGANIZATION_ROUTINES = 10;
 
+type OrganizationRoutineFields = RoutineFields & RoutineSchedule;
+
 export async function createOrganizationRoutine({
   organizationId,
   routine,
 }: {
   organizationId: string;
-  routine: RoutineFields;
+  routine: OrganizationRoutineFields;
 }) {
   const routineCount = await prisma.organizationRoutine.count({
     where: { organizationId },
@@ -49,7 +52,7 @@ export async function updateOrganizationRoutine({
 }: {
   organizationId: string;
   organizationRoutineId: string;
-  routine: RoutineFields;
+  routine: OrganizationRoutineFields;
 }) {
   const existing = await prisma.organizationRoutine.findFirst({
     where: { id: organizationRoutineId, organizationId },
@@ -290,7 +293,7 @@ function createNextRunAtLookup(cronExpression: string) {
   );
 }
 
-function getDefinition(routine: RoutineFields) {
+function getDefinition(routine: OrganizationRoutineFields) {
   return {
     name: routine.name.trim(),
     prompt: normalizeRoutinePrompt(routine.prompt),

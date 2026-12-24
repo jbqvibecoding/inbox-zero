@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { AutomationJobRunStatus } from "@/generated/prisma/enums";
 import { getRoutineTimezone } from "@/utils/automation-jobs/cron";
+import {
+  getEmailRunLimitEnds,
+  MAX_EMAIL_RUNS_PER_DAY,
+} from "@/utils/automation-jobs/email-runs";
 import { MAX_ROUTINES } from "@/utils/automation-jobs/routines";
 import {
   describeRoutineSchedule,
@@ -34,6 +38,9 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
         prompt: true,
         cronExpression: true,
         timezone: true,
+        emailFrom: true,
+        emailSubject: true,
+        emailCondition: true,
         sendEmail: true,
         sendToChat: true,
         nextRunAt: true,
@@ -54,10 +61,16 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
   ]);
 
   const accountTimezone = emailAccount?.timezone ?? null;
+  const emailRunLimitEnds = await getEmailRunLimitEnds(
+    routines
+      .filter(({ cronExpression }) => !cronExpression)
+      .map(({ id }) => id),
+  );
 
   return {
     timezone: getAccountTimezone(accountTimezone),
     maxRoutines: MAX_ROUTINES,
+    maxEmailRunsPerDay: MAX_EMAIL_RUNS_PER_DAY,
     routines: routines.map(({ runs: [lastRun], ...routine }) => {
       const { cronExpression } = routine;
       const timezone = getRoutineTimezone(routine, {
@@ -67,10 +80,13 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
       return {
         ...routine,
         timezone,
+        trigger: cronExpression ? ("schedule" as const) : ("email" as const),
         schedule: cronExpression ? parseRoutineCron(cronExpression) : null,
         scheduleDescription: cronExpression
           ? describeRoutineSchedule({ cronExpression, timezone })
           : null,
+        // Set while an email routine has no automatic runs left.
+        emailRunLimitEndsAt: emailRunLimitEnds.get(routine.id) ?? null,
         lastRun: lastRun
           ? {
               status: lastRun.status,

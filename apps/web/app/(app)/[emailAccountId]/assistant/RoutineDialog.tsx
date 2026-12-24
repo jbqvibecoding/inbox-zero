@@ -1,10 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import {
+  type Control,
+  Controller,
+  type FieldErrors,
+  useForm,
+  type UseFormRegister,
+  useWatch,
+} from "react-hook-form";
+import { Label as RadioGroupLabel, Radio, RadioGroup } from "@headlessui/react";
 import { zodResolver } from "@hookform/resolvers/zod";
+import { ClockIcon, MailIcon } from "lucide-react";
 import { useAction } from "next-safe-action/hooks";
 import type { GetRoutinesResponse } from "@/app/api/user/routines/route";
+import { ExplainText, Input } from "@/components/Input";
 import {
   RoutineDeliveryFields,
   RoutineScheduleFields,
@@ -36,6 +46,18 @@ import { getActionErrorMessage } from "@/utils/error";
 
 type Routine = GetRoutinesResponse["routines"][number];
 
+const TRIGGERS = [
+  { value: "schedule", label: "On a schedule", Icon: ClockIcon },
+  { value: "email", label: "When an email arrives", Icon: MailIcon },
+] as const;
+
+const DESCRIPTIONS = {
+  schedule:
+    "On schedule, AI reviews your inbox, calendar, and follow-ups and tells you only what needs your attention.",
+  email:
+    "When a matching email arrives, AI reads it and your history with the sender, then follows your instructions.",
+};
+
 export type RoutineEditorState =
   | { mode: "create"; draft: RoutineDraft }
   | { mode: "edit"; routine: Routine };
@@ -43,6 +65,7 @@ export type RoutineEditorState =
 export function RoutineDialog({
   state,
   timezone,
+  maxEmailRunsPerDay,
   chatAppNames,
   canUseChatApps,
   onClose,
@@ -50,6 +73,7 @@ export function RoutineDialog({
 }: {
   state: RoutineEditorState;
   timezone: string;
+  maxEmailRunsPerDay: number;
   chatAppNames: string[];
   canUseChatApps: boolean;
   onClose: () => void;
@@ -60,7 +84,7 @@ export function RoutineDialog({
   // A schedule that isn't one time on a set of days, like a check-in that
   // ran twice a day, stays as it is until the user picks a new one.
   const [isEditingSchedule, setIsEditingSchedule] = useState(
-    !routine || !!routine.schedule,
+    !routine?.scheduleDescription || !!routine.schedule,
   );
 
   const {
@@ -73,6 +97,7 @@ export function RoutineDialog({
     resolver: zodResolver(createRoutineBody),
     defaultValues: getDefaultValues(state, chatAppNames),
   });
+  const trigger = useWatch({ control, name: "trigger" });
 
   const { execute: create, isExecuting: isCreating } = useAction(
     createRoutineAction.bind(null, emailAccountId),
@@ -105,6 +130,20 @@ export function RoutineDialog({
       return;
     }
 
+    const changes = {
+      id: routine.id,
+      name: values.name,
+      prompt: values.prompt,
+      trigger: values.trigger,
+      sendEmail: values.sendEmail,
+      sendToChat: values.sendToChat,
+    };
+    if (values.trigger === "email") {
+      const { emailFrom, emailSubject, emailCondition } = values;
+      update({ ...changes, emailFrom, emailSubject, emailCondition });
+      return;
+    }
+
     // Only a schedule the user changed is sent, so saving a rename doesn't
     // move a routine that runs on another clock to the account timezone.
     const scheduleChanged =
@@ -112,11 +151,7 @@ export function RoutineDialog({
       (!routine.schedule || !!dirtyFields.days || !!dirtyFields.time);
 
     update({
-      id: routine.id,
-      name: values.name,
-      prompt: values.prompt,
-      sendEmail: values.sendEmail,
-      sendToChat: values.sendToChat,
+      ...changes,
       ...(scheduleChanged && { days: values.days, time: values.time }),
     });
   };
@@ -130,16 +165,25 @@ export function RoutineDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{routine ? "Edit routine" : "New routine"}</DialogTitle>
-          <DialogDescription>
-            On schedule, AI reviews your inbox, calendar, and follow-ups and
-            tells you only what needs your attention.
-          </DialogDescription>
+          <DialogDescription>{DESCRIPTIONS[trigger]}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-          <RoutineTextFields register={register} errors={errors} />
+          <RoutineTextFields
+            trigger={trigger}
+            register={register}
+            errors={errors}
+          />
+          <RoutineTriggerField control={control} />
 
-          {isEditingSchedule ? (
+          {trigger === "email" && (
+            <RoutineEmailFields
+              register={register}
+              errors={errors}
+              maxRunsPerDay={maxEmailRunsPerDay}
+            />
+          )}
+          {trigger === "schedule" && isEditingSchedule && (
             <RoutineScheduleFields
               control={control}
               errors={errors}
@@ -149,7 +193,8 @@ export function RoutineDialog({
                   : `Times are in your timezone, ${timezone}.`
               }
             />
-          ) : (
+          )}
+          {trigger === "schedule" && !isEditingSchedule && (
             <div className="space-y-2">
               <Label>Schedule</Label>
               <div className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm">
@@ -193,6 +238,91 @@ export function RoutineDialog({
   );
 }
 
+function RoutineTriggerField({
+  control,
+}: {
+  control: Control<CreateRoutineBody>;
+}) {
+  return (
+    <Controller
+      name="trigger"
+      control={control}
+      render={({ field }) => (
+        <RadioGroup
+          value={field.value}
+          onChange={field.onChange}
+          className="space-y-2"
+        >
+          <RadioGroupLabel className="text-sm font-medium leading-none">
+            When to run
+          </RadioGroupLabel>
+          <div className="grid grid-cols-2 gap-2">
+            {TRIGGERS.map(({ value, label, Icon }) => (
+              <Radio
+                key={value}
+                value={value}
+                className="flex cursor-pointer items-center gap-2 rounded-md border p-3 text-sm text-muted-foreground hover:bg-muted/50 focus:outline-none data-[checked]:border-primary data-[checked]:text-foreground data-[focus]:ring-2 data-[focus]:ring-ring"
+              >
+                <Icon className="size-4 shrink-0" />
+                {label}
+              </Radio>
+            ))}
+          </div>
+        </RadioGroup>
+      )}
+    />
+  );
+}
+
+function RoutineEmailFields({
+  register,
+  errors,
+  maxRunsPerDay,
+}: {
+  register: UseFormRegister<CreateRoutineBody>;
+  errors: FieldErrors<CreateRoutineBody>;
+  maxRunsPerDay: number;
+}) {
+  // The "fill in at least one" error shows on From, so filling in another
+  // field has to check From again.
+  const recheckFrom = { deps: ["emailFrom" as const] };
+
+  return (
+    <div className="space-y-4">
+      <Input
+        type="text"
+        name="emailFrom"
+        label="From"
+        placeholder="jane@example.com, @acme.com"
+        explainText="Addresses or domains, separated by commas."
+        registerProps={register("emailFrom")}
+        error={errors.emailFrom}
+      />
+      <Input
+        type="text"
+        name="emailSubject"
+        label="Subject contains"
+        placeholder="renewal"
+        registerProps={register("emailSubject", recheckFrom)}
+        error={errors.emailSubject}
+      />
+      <Input
+        type="text"
+        name="emailCondition"
+        label="Only if"
+        placeholder="It's from a customer"
+        explainText="AI checks this on each new email that passes the fields above."
+        registerProps={register("emailCondition", recheckFrom)}
+        error={errors.emailCondition}
+      />
+      <ExplainText>
+        Runs for every matching email that reaches your inbox, replies included,
+        up to {maxRunsPerDay} times in 24 hours.
+      </ExplainText>
+    </div>
+  );
+}
+
 function getChatAppsDescription(chatAppNames: string[]) {
   return (
     chatAppNames.join(", ") ||
@@ -209,8 +339,12 @@ function getDefaultValues(
     return {
       name: routine.name,
       prompt: routine.prompt ?? "",
+      trigger: routine.trigger,
       days: routine.schedule?.days ?? ROUTINE_WEEKDAYS,
       time: routine.schedule?.time ?? "08:00",
+      emailFrom: routine.emailFrom ?? "",
+      emailSubject: routine.emailSubject ?? "",
+      emailCondition: routine.emailCondition ?? "",
       sendEmail: routine.sendEmail,
       sendToChat: routine.sendToChat,
     };
@@ -218,7 +352,6 @@ function getDefaultValues(
 
   return {
     ...state.draft,
-    prompt: state.draft.prompt ?? "",
     sendEmail: chatAppNames.length === 0,
     sendToChat: chatAppNames.length > 0,
   };

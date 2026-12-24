@@ -321,18 +321,21 @@ test("keeps Routines rows readable on phones", async ({ page }, testInfo) => {
   const emailAccountId = await getEmailAccountId(page);
   const routineName =
     "Weekly follow-up review for customer escalations and renewals";
+  const emailRoutineName = "Customer recap";
   await routeActivePremium(page);
   await page.route("**/api/user/routines", (route) =>
     route.fulfill({
       json: {
         timezone: "UTC",
         maxRoutines: 10,
+        maxEmailRunsPerDay: 20,
         routines: [
           {
             id: "mobile-routine",
             name: routineName,
             enabled: true,
             prompt: "Threads where I've waited more than a few days.",
+            trigger: "schedule",
             cronExpression: "0 15 * * 5",
             timezone: "UTC",
             sendEmail: true,
@@ -346,6 +349,25 @@ test("keeps Routines rows readable on phones", async ({ page }, testInfo) => {
               at: "2026-12-11T15:00:00.000Z",
               skipReason: "No connected chat app has Routines turned on",
             },
+          },
+          {
+            id: "mobile-email-routine",
+            name: emailRoutineName,
+            enabled: true,
+            prompt: null,
+            trigger: "email",
+            timezone: "UTC",
+            emailFrom: "enterprise-procurement@acme-logistics.example",
+            emailSubject: "renewal",
+            emailCondition: "It asks for a decision or a signature",
+            emailRunLimitEndsAt: "2026-12-25T09:12:00.000Z",
+            sendEmail: true,
+            sendToChat: false,
+            chatId: "mobile-email-routine-chat",
+            nextRunAt: null,
+            schedule: null,
+            scheduleDescription: null,
+            lastRun: null,
           },
         ],
       },
@@ -361,7 +383,37 @@ test("keeps Routines rows readable on phones", async ({ page }, testInfo) => {
     row.getByRole("switch", { name: `${routineName} on` }),
     row.getByRole("button", { name: `${routineName} options` }),
   ]);
+
+  const emailRow = page.locator('[data-slot="item"]', {
+    hasText: emailRoutineName,
+  });
+  await expect(emailRow).toContainText(
+    "Reached 20 runs in 24 hours. New emails are skipped until Fri, Dec 25 at 9:12 AM",
+  );
+  await expectNoHorizontalOverflow(emailRow);
+  // What starts it takes more lines than a schedule, and none are cut off.
+  for (const text of await emailRow
+    .locator('[data-slot="item-description"]')
+    .all()) {
+    await expect
+      .poll(() =>
+        text.evaluate((element) => element.scrollHeight - element.clientHeight),
+      )
+      .toBeLessThanOrEqual(1);
+  }
+  await expect(page.getByRole("button", { name: "New routine" })).toBeEnabled();
   await capturePlaywrightCheckpoint(page, testInfo, "mobile-routines");
+
+  await emailRow
+    .getByRole("button", { name: `${emailRoutineName} options` })
+    .click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const dialog = page.getByRole("dialog", { name: "Edit routine" });
+  await expect(
+    dialog.getByRole("radio", { name: "When an email arrives" }),
+  ).toBeChecked();
+  await expectNoHorizontalOverflow(dialog);
+  await capturePlaywrightCheckpoint(page, testInfo, "mobile-routine-editor");
 });
 
 test("keeps the assistant address and Copy button on phones", async ({

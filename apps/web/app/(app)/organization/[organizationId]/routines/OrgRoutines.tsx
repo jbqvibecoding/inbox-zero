@@ -41,6 +41,7 @@ import {
   deleteOrganizationRoutineAction,
   setOrganizationRoutineEnabledAction,
 } from "@/utils/actions/organization-routine";
+import { SCHEDULED_ROUTINE_TEMPLATES } from "@/utils/automation-jobs/templates";
 import { getActionErrorMessage } from "@/utils/error";
 import { hasOrganizationAdminRole } from "@/utils/organizations/roles";
 import { pluralize } from "@/utils/string";
@@ -80,6 +81,7 @@ export function OrgRoutines({ organizationId }: { organizationId: string }) {
         {!!data?.routines.length && (
           <div className="shrink-0">
             <NewRoutineMenu
+              templates={SCHEDULED_ROUTINE_TEMPLATES}
               disabled={data.routines.length >= data.maxRoutines}
               onPick={startFromDraft}
             />
@@ -104,6 +106,7 @@ export function OrgRoutines({ organizationId }: { organizationId: string }) {
             </Card>
           ) : (
             <RoutineTemplates
+              templates={SCHEDULED_ROUTINE_TEMPLATES}
               description="On a schedule you choose, AI tells each member only what needs them."
               disabled={false}
               onPick={startFromDraft}

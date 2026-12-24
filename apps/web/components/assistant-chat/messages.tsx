@@ -13,7 +13,10 @@ import { MessagingChannelHint } from "./messaging-channel-hint";
 import type { UseChatHelpers } from "@ai-sdk/react";
 import type { ChatMessage } from "@/components/assistant-chat/types";
 import { ChatDateDivider } from "@/components/assistant-chat/ChatDateDivider";
-import { RoutineRun } from "@/components/assistant-chat/RoutineRun";
+import {
+  getRoutineEmailMeta,
+  RoutineRun,
+} from "@/components/assistant-chat/RoutineRun";
 import {
   EmailLookupProvider,
   type EmailLookup,
@@ -231,16 +234,15 @@ function getDividerDates(messages: ChatMessage[]): Array<Date | null> {
 function buildEmailLookup(messages: Array<ChatMessage>): EmailLookup {
   const lookup: EmailLookup = new Map();
   for (const message of messages) {
-    for (const { email } of getRoutineRun(message)?.items ?? []) {
-      if (!email?.from || !email.date || lookup.has(email.threadId)) continue;
-      lookup.set(email.threadId, {
-        messageId: email.messageId,
-        from: email.from,
-        subject: email.subject ?? "",
-        snippet: "",
-        date: email.date,
-        externalUrl: email.externalUrl ?? undefined,
-      });
+    const run = getRoutineRun(message);
+    const runEmails = [
+      run?.triggerEmail,
+      ...(run?.items.map(({ email }) => email) ?? []),
+    ];
+    for (const email of runEmails) {
+      if (!email || lookup.has(email.threadId)) continue;
+      const meta = getRoutineEmailMeta(email);
+      if (meta) lookup.set(email.threadId, meta);
     }
 
     for (const part of message.parts ?? []) {

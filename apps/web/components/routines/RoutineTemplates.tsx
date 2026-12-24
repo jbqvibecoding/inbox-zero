@@ -12,23 +12,31 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import type { CreateRoutineBody } from "@/utils/actions/routines.validation";
+import { cn } from "@/utils";
 import { ROUTINE_WEEKDAYS } from "@/utils/automation-jobs/schedule";
-import {
-  ROUTINE_TEMPLATES,
-  type RoutineTemplate,
-} from "@/utils/automation-jobs/templates";
+import type { RoutineTemplate } from "@/utils/automation-jobs/templates";
 
-export type RoutineDraft = Pick<
-  CreateRoutineBody,
-  "name" | "prompt" | "days" | "time"
->;
+export type RoutineDraft = Omit<CreateRoutineBody, "sendEmail" | "sendToChat">;
+
+const BLANK_DRAFT: RoutineDraft = {
+  name: "",
+  prompt: "",
+  trigger: "schedule",
+  days: ROUTINE_WEEKDAYS,
+  time: "09:00",
+  emailFrom: "",
+  emailSubject: "",
+  emailCondition: "",
+};
 
 type RoutineTemplatePickerProps = {
+  templates: RoutineTemplate[];
   disabled: boolean;
   onPick: (draft: RoutineDraft) => void;
 };
 
 export function RoutineTemplates({
+  templates,
   description,
   disabled,
   onPick,
@@ -40,8 +48,13 @@ export function RoutineTemplates({
           <h3 className="font-semibold">Start with a routine</h3>
           <MutedText>{description}</MutedText>
         </div>
-        <div className="grid gap-3 md:grid-cols-3">
-          {ROUTINE_TEMPLATES.map((template) => (
+        <div
+          className={cn(
+            "grid gap-3",
+            templates.length === 3 ? "md:grid-cols-3" : "md:grid-cols-2",
+          )}
+        >
+          {templates.map((template) => (
             <div
               key={template.id}
               className="flex flex-col justify-between gap-3 rounded-lg border p-4"
@@ -66,7 +79,7 @@ export function RoutineTemplates({
           size="sm"
           variant="ghost"
           disabled={disabled}
-          onClick={() => onPick(getRoutineDraft())}
+          onClick={() => onPick(BLANK_DRAFT)}
         >
           <PlusIcon className="mr-2 size-4" />
           Start from scratch
@@ -77,6 +90,7 @@ export function RoutineTemplates({
 }
 
 export function NewRoutineMenu({
+  templates,
   disabled,
   onPick,
 }: RoutineTemplatePickerProps) {
@@ -89,7 +103,7 @@ export function NewRoutineMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {ROUTINE_TEMPLATES.map((template) => (
+        {templates.map((template) => (
           <DropdownMenuItem
             key={template.id}
             onClick={() => onPick(getRoutineDraft(template))}
@@ -98,7 +112,7 @@ export function NewRoutineMenu({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => onPick(getRoutineDraft())}>
+        <DropdownMenuItem onClick={() => onPick(BLANK_DRAFT)}>
           Start from scratch
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -106,11 +120,7 @@ export function NewRoutineMenu({
   );
 }
 
-export function getRoutineDraft(template?: RoutineTemplate): RoutineDraft {
-  if (!template) {
-    return { name: "", prompt: "", days: ROUTINE_WEEKDAYS, time: "09:00" };
-  }
-
-  const { name, prompt, days, time } = template;
-  return { name, prompt, days, time };
+export function getRoutineDraft(template: RoutineTemplate): RoutineDraft {
+  const { id: _id, summary: _summary, ...fields } = template;
+  return { ...BLANK_DRAFT, ...fields };
 }

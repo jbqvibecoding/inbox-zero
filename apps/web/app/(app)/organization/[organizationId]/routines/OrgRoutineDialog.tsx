@@ -107,7 +107,11 @@ export function OrgRoutineDialog({
         </DialogHeader>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
-          <RoutineTextFields register={register} errors={errors} />
+          <RoutineTextFields
+            trigger="schedule"
+            register={register}
+            errors={errors}
+          />
           <RoutineScheduleFields
             control={control}
             errors={errors}
@@ -139,6 +143,7 @@ function getDefaultValues(state: OrgRoutineEditorState): CreateRoutineBody {
     return {
       name: routine.name,
       prompt: routine.prompt ?? "",
+      trigger: "schedule",
       days: routine.schedule?.days ?? ROUTINE_WEEKDAYS,
       time: routine.schedule?.time ?? "08:00",
       sendEmail: routine.sendEmail,

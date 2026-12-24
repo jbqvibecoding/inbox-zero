@@ -512,11 +512,10 @@ describe("chat settings tools", () => {
     );
     expect(prisma.automationJob.update).toHaveBeenCalledWith({
       where: { id: "routine-1" },
-      data: {
+      data: expect.objectContaining({
         enabled: false,
         cronExpression: "0 8 * * 1-5",
-        timezone: null,
-      },
+      }),
     });
     expect(mockGetUserPremium).not.toHaveBeenCalled();
   });

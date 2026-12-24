@@ -385,6 +385,64 @@ export async function readProviderAccessToken() {
   return token;
 }
 
+/** Where Gmail's history stands, so a webhook only reports what follows. */
+export async function readProviderPosition(page: Page, token: string) {
+  if (isMicrosoftPlaywright()) return null;
+  const response = await page.request.get(
+    `${process.env.GOOGLE_BASE_URL}/gmail/v1/users/me/profile`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+    },
+  );
+  expect(response.ok()).toBe(true);
+  return String((await response.json()).historyId);
+}
+
+/** Tells the app about a new message, as the provider would. */
+export async function deliverWebhook(
+  page: Page,
+  {
+    token,
+    messageId,
+    subscriptionId,
+  }: {
+    token: string;
+    messageId: string;
+    /** Outlook finds the account by it. Gmail doesn't use one. */
+    subscriptionId?: string;
+  },
+) {
+  const microsoft = isMicrosoftPlaywright();
+  const endpoint = microsoft
+    ? "/api/outlook/webhook"
+    : `/api/google/webhook?token=${encodeURIComponent(process.env.GOOGLE_PUBSUB_VERIFICATION_TOKEN ?? "playwright-token")}`;
+  const data = microsoft
+    ? {
+        value: [
+          {
+            subscriptionId,
+            clientState:
+              process.env.MICROSOFT_WEBHOOK_CLIENT_STATE ??
+              "playwright-microsoft-webhook",
+            changeType: "created",
+            resourceData: { id: messageId },
+          },
+        ],
+      }
+    : {
+        message: {
+          data: Buffer.from(
+            JSON.stringify({
+              emailAddress: process.env.PLAYWRIGHT_TEST_EMAIL,
+              historyId: await readProviderPosition(page, token),
+            }),
+          ).toString("base64"),
+        },
+      };
+  const response = await page.request.post(endpoint, { data });
+  expect(response.ok(), await response.text()).toBe(true);
+}
+
 type ReplyHandoffFrame = { composer: boolean; rows: number };
 
 type ReplyHandoffWindow = {

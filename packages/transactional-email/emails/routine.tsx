@@ -15,6 +15,8 @@ export type RoutineEmailProps = {
   emailAccountId: string;
   routineName: string;
   formattedDate: string; // e.g. "Tue, Dec 16"
+  // The email that started the routine, unless it ran on a schedule
+  triggerEmail?: { from: string; subject: string; url?: string | null } | null;
   headline: string;
   items: Array<{ text: string; url?: string | null }>;
 };
@@ -24,6 +26,7 @@ export default function RoutineEmail({
   emailAccountId,
   routineName,
   formattedDate,
+  triggerEmail,
   headline,
   items,
 }: RoutineEmailProps) {
@@ -37,6 +40,12 @@ export default function RoutineEmail({
               <Text className="text-xs text-gray-500 mt-0 mb-1">
                 {routineName} · {formattedDate}
               </Text>
+              {triggerEmail && (
+                <Text className="text-xs text-gray-500 mt-0 mb-3">
+                  Email from {triggerEmail.from}: {triggerEmail.subject}
+                  {triggerEmail.url && <OpenLink href={triggerEmail.url} />}
+                </Text>
+              )}
               <Text className="text-base text-gray-900 mt-0 mb-0">
                 <strong>{headline}</strong>
               </Text>
@@ -50,17 +59,7 @@ export default function RoutineEmail({
                     className="text-sm text-gray-800 mt-0 mb-3"
                   >
                     {index + 1}. {item.text}
-                    {item.url && (
-                      <>
-                        {" "}
-                        <Link
-                          href={item.url}
-                          className="text-blue-600 underline"
-                        >
-                          Open
-                        </Link>
-                      </>
-                    )}
+                    {item.url && <OpenLink href={item.url} />}
                   </Text>
                 ))}
               </Section>
@@ -124,6 +123,18 @@ RoutineEmail.PreviewProps = {
 export function generateRoutineSubject({
   routineName,
   formattedDate,
-}: Pick<RoutineEmailProps, "routineName" | "formattedDate">) {
-  return `${routineName} · ${formattedDate}`;
+  triggerEmail,
+}: Pick<RoutineEmailProps, "routineName" | "formattedDate" | "triggerEmail">) {
+  return `${routineName} · ${triggerEmail?.subject ?? formattedDate}`;
+}
+
+function OpenLink({ href }: { href: string }) {
+  return (
+    <>
+      {" "}
+      <Link href={href} className="text-blue-600 underline">
+        Open
+      </Link>
+    </>
+  );
 }

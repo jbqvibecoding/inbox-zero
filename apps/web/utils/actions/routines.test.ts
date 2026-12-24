@@ -34,10 +34,23 @@ const NOW = new Date("2026-12-16T12:00:00Z");
 const morningBriefing = {
   name: "Morning briefing",
   prompt: "What needs me today?",
+  trigger: "schedule" as const,
   days: ["mon", "tue", "wed", "thu", "fri"] as const,
   time: "08:00",
   sendEmail: true,
   sendToChat: false,
+};
+
+const customerRecap = {
+  ...morningBriefing,
+  name: "Customer recap",
+  prompt: "What do they want now?",
+  trigger: "email" as const,
+  // The dialog keeps the fields of the choice the user moved away from
+  days: [],
+  emailFrom: " jane@example.com, @acme.com ",
+  emailSubject: "",
+  emailCondition: "It's from a customer",
 };
 
 describe("routine actions", () => {
@@ -74,12 +87,78 @@ describe("routine actions", () => {
         prompt: "What needs me today?",
         cronExpression: "0 8 * * 1-5",
         timezone: null,
+        emailFrom: null,
+        emailSubject: null,
+        emailCondition: null,
         sendEmail: true,
         sendToChat: false,
         nextRunAt: new Date("2026-12-16T16:00:00Z"),
       },
       select: { id: true },
     });
+  });
+
+  it("creates a routine that starts on matching emails", async () => {
+    const result = await createRoutineAction(
+      EMAIL_ACCOUNT_ID as never,
+      customerRecap,
+    );
+
+    expect(result?.data).toEqual({ id: "routine-1" });
+    expect(prisma.automationJob.create).toHaveBeenCalledWith({
+      data: {
+        emailAccountId: EMAIL_ACCOUNT_ID,
+        name: "Customer recap",
+        prompt: "What do they want now?",
+        cronExpression: null,
+        timezone: null,
+        nextRunAt: null,
+        emailFrom: "jane@example.com, @acme.com",
+        emailSubject: null,
+        emailCondition: "It's from a customer",
+        sendEmail: true,
+        sendToChat: false,
+      },
+      select: { id: true },
+    });
+  });
+
+  it.each([
+    [
+      "no condition at all",
+      { emailFrom: "", emailCondition: " " },
+      "Fill in at least one, so the routine doesn't run on every email.",
+    ],
+    [
+      "a sender that is only a name",
+      { emailFrom: "@acme.com, Jane" },
+      "Use addresses or domains, such as jane@example.com, @acme.com.",
+    ],
+  ])("refuses an email routine with %s", async (_, fields, message) => {
+    const result = await createRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      ...customerRecap,
+      ...fields,
+    });
+
+    expect(result?.validationErrors?.fieldErrors.emailFrom).toEqual([message]);
+    expect(prisma.automationJob.create).not.toHaveBeenCalled();
+  });
+
+  it("ignores what was typed for email when the routine runs on a schedule", async () => {
+    await createRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      ...morningBriefing,
+      days: [...morningBriefing.days],
+      emailFrom: "Jane",
+    });
+
+    expect(prisma.automationJob.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          cronExpression: "0 8 * * 1-5",
+          emailFrom: null,
+        }),
+      }),
+    );
   });
 
   it("refuses an eleventh routine", async () => {
@@ -178,6 +257,93 @@ describe("routine actions", () => {
     });
   });
 
+  it("switches between a schedule and email, keeping only the fields of the new choice", async () => {
+    prisma.automationJob.findFirst.mockResolvedValue(createExistingRoutine());
+    await updateRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      id: "routine-1",
+      trigger: "email",
+      emailFrom: "@acme.com",
+      emailSubject: "renewal",
+      emailCondition: "",
+    });
+
+    prisma.automationJob.findFirst.mockResolvedValue(createEmailRoutine());
+    await updateRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      id: "routine-1",
+      trigger: "schedule",
+      days: ["wed"],
+      time: "08:00",
+    });
+
+    const [toEmail, toSchedule] = prisma.automationJob.update.mock.calls.map(
+      ([args]) => args.data,
+    );
+    expect(toEmail).toMatchObject({
+      cronExpression: null,
+      nextRunAt: null,
+      emailFrom: "@acme.com",
+      emailSubject: "renewal",
+      emailCondition: null,
+    });
+    expect(toSchedule).toMatchObject({
+      cronExpression: "0 8 * * 3",
+      nextRunAt: new Date("2026-12-16T16:00:00Z"),
+      emailFrom: null,
+      emailSubject: null,
+      emailCondition: null,
+    });
+  });
+
+  it("changes one condition of an email routine without touching the others", async () => {
+    prisma.automationJob.findFirst.mockResolvedValue(createEmailRoutine());
+
+    await updateRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      id: "routine-1",
+      emailFrom: "",
+      emailSubject: "renewal",
+    });
+
+    expect(prisma.automationJob.update.mock.calls[0][0].data).toMatchObject({
+      cronExpression: null,
+      emailFrom: null,
+      emailSubject: "renewal",
+      emailCondition: "It's from a customer",
+    });
+  });
+
+  it("refuses to clear the last condition of an email routine", async () => {
+    prisma.automationJob.findFirst.mockResolvedValue(createEmailRoutine());
+
+    const result = await updateRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      id: "routine-1",
+      emailFrom: "",
+      emailCondition: "",
+    });
+
+    expect(result?.serverError).toBe(
+      "Set a sender, a subject or a condition, so the routine doesn't run on every email",
+    );
+    expect(prisma.automationJob.update).not.toHaveBeenCalled();
+  });
+
+  it("turns an email routine off and on without giving it a run time", async () => {
+    prisma.automationJob.findFirst.mockResolvedValue(
+      createEmailRoutine({ enabled: false }),
+    );
+
+    await updateRoutineAction(EMAIL_ACCOUNT_ID as never, {
+      id: "routine-1",
+      enabled: true,
+    });
+
+    expect(prisma.automationJob.update.mock.calls[0][0].data).toMatchObject({
+      enabled: true,
+      cronExpression: null,
+      nextRunAt: null,
+      emailFrom: "@acme.com",
+    });
+  });
+
   it("renames the routine's chat with it, unless the user renamed the chat", async () => {
     prisma.automationJob.findFirst.mockResolvedValue(
       createExistingRoutine({ chatId: "thread-1" }),
@@ -252,11 +418,22 @@ describe("routine actions", () => {
   });
 });
 
+function createEmailRoutine(overrides: { enabled?: boolean } = {}) {
+  return createExistingRoutine({
+    cronExpression: null,
+    emailFrom: "@acme.com",
+    emailCondition: "It's from a customer",
+    ...overrides,
+  });
+}
+
 function createExistingRoutine(
   overrides: Partial<{
     enabled: boolean;
-    cronExpression: string;
+    cronExpression: string | null;
     timezone: string | null;
+    emailFrom: string;
+    emailCondition: string;
     chatId: string | null;
     organizationRoutineId: string | null;
   }> = {},
@@ -267,6 +444,9 @@ function createExistingRoutine(
     enabled: true,
     cronExpression: "0 8 * * 1-5",
     timezone: null,
+    emailFrom: null,
+    emailSubject: null,
+    emailCondition: null,
     chatId: null,
     organizationRoutineId: null,
     emailAccount: { timezone: "America/Los_Angeles" },

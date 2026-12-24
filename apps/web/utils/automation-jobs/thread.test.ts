@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import prisma from "@/utils/__mocks__/prisma";
+import type { RoutineResult } from "@/utils/ai/automation-jobs/routine-agent";
 import { saveRoutineResultToThread } from "./thread";
 
 vi.mock("@/utils/prisma");
@@ -48,6 +49,33 @@ describe("saveRoutineResultToThread", () => {
     expect(prisma.chat.create).not.toHaveBeenCalled();
   });
 
+  it("keeps the email that started the run", async () => {
+    prisma.chat.findFirst.mockResolvedValue({ id: "thread-1" } as never);
+    const triggerEmail = {
+      messageId: "m-9",
+      threadId: "t-9",
+      externalUrl: null,
+      from: "Ana Ruiz <ana@example.com>",
+      subject: "",
+      date: "2026-12-22T15:59:00.000Z",
+    };
+
+    await save({ triggerEmail, headline: "Ana wants to renew.", items: [] });
+
+    const { data } = prisma.chat.update.mock.calls[0][0];
+    expect(data.messages).toMatchObject({
+      create: {
+        parts: [
+          { type: "data-routineRun", data: { triggerEmail } },
+          {
+            type: "text",
+            text: "Email from Ana Ruiz: (no subject)\n\nAna wants to renew.",
+          },
+        ],
+      },
+    });
+  });
+
   it("starts a thread for the first run, and again after the user deletes it", async () => {
     prisma.chat.findFirst.mockResolvedValue(null);
 
@@ -70,7 +98,7 @@ describe("saveRoutineResultToThread", () => {
   });
 });
 
-function save() {
+function save(routineResult: RoutineResult = result) {
   return saveRoutineResultToThread({
     routine: {
       id: "routine-1",
@@ -78,7 +106,7 @@ function save() {
       emailAccountId: "account-1",
     },
     runId: "run-1",
-    result,
+    result: routineResult,
     now,
   });
 }
