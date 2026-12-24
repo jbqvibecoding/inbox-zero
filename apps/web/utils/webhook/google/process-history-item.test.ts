@@ -164,6 +164,7 @@ describe("processHistoryItem", () => {
   function getDefaultEmailAccount() {
     return {
       ...getEmailAccount(),
+      automationJobs: [],
       autoCategorizeSenders: false,
       filingEnabled: false,
       filingPrompt: null,

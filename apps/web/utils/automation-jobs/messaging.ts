@@ -1,3 +1,4 @@
+import { env } from "@/env";
 import {
   MessagingProvider,
   MessagingRouteTargetType,
@@ -8,6 +9,10 @@ import {
 } from "@/utils/automation-jobs/slack";
 import type { Logger } from "@/utils/logger";
 import { getMessagingAdapterRegistry } from "@/utils/messaging/chat-sdk/adapters";
+import { callTelegramBotApi } from "@/utils/messaging/providers/telegram/api";
+import { truncate } from "@/utils/string";
+
+const TELEGRAM_MESSAGE_LIMIT = 4096;
 
 export async function sendAutomationMessage({
   channel,
@@ -139,18 +144,7 @@ async function sendAutomationMessageToTelegram({
     );
   }
 
-  let telegramAdapter: ReturnType<
-    typeof getMessagingAdapterRegistry
-  >["typedAdapters"]["telegram"];
-  try {
-    telegramAdapter = getMessagingAdapterRegistry().typedAdapters.telegram;
-  } catch {
-    throw new AutomationJobConfigurationError(
-      "Telegram adapter is not configured",
-    );
-  }
-
-  if (!telegramAdapter) {
+  if (!env.TELEGRAM_BOT_TOKEN) {
     throw new AutomationJobConfigurationError(
       "Telegram adapter is not configured",
     );
@@ -163,13 +157,26 @@ async function sendAutomationMessageToTelegram({
 
   telegramLogger.info("Sending Telegram automation message");
 
-  const threadId = await telegramAdapter.openDM(destination);
-  const response = await telegramAdapter.postMessage(threadId, text);
+  // The Telegram adapter can't turn link previews off. Telegram opens a link to
+  // preview it, so an email could get AI to write a URL that leaks other mail.
+  const message = await callTelegramBotApi<{
+    message_id: number;
+    chat: { id: number };
+  }>({
+    botToken: env.TELEGRAM_BOT_TOKEN,
+    apiMethod: "sendMessage",
+    body: new URLSearchParams({
+      chat_id: destination,
+      text: truncate(text, TELEGRAM_MESSAGE_LIMIT - "...".length),
+      link_preview_options: JSON.stringify({ is_disabled: true }),
+    }),
+  });
 
   telegramLogger.info("Telegram automation message sent");
 
+  // Same ids as the adapter, which looks messages up by them.
   return {
-    channelId: threadId,
-    messageId: response.id ?? null,
+    channelId: `telegram:${message.chat.id}`,
+    messageId: `${message.chat.id}:${message.message_id}`,
   };
 }

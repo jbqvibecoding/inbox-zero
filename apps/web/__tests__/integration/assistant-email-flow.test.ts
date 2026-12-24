@@ -265,6 +265,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
           hasAiAccess: true,
           emailAccount: {
             ...getEmailAccount({ email: userEmail }),
+            automationJobs: [],
             draftReplyConfidence: DraftReplyConfidence.ALL_EMAILS,
             autoCategorizeSenders: false,
             filingEnabled: false,

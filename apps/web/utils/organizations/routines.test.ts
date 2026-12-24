@@ -112,9 +112,11 @@ function mockMemberCopy({
   prisma.automationJob.findFirst.mockResolvedValue({
     id: "routine-1",
     enabled: organizationEnabled,
-    cronExpression: "0 8 * * 1-5",
     timezone: null,
     emailAccount: { timezone: "America/Los_Angeles" },
-    organizationRoutine: { enabled: organizationEnabled },
+    organizationRoutine: {
+      enabled: organizationEnabled,
+      cronExpression: "0 8 * * 1-5",
+    },
   } as never);
 }

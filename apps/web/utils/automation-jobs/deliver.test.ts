@@ -7,7 +7,7 @@ import {
   MessagingRouteTargetType,
 } from "@/generated/prisma/enums";
 import prisma from "@/utils/__mocks__/prisma";
-import type { RoutineResult } from "@/utils/ai/automation-jobs/run-routine";
+import type { RoutineResult } from "@/utils/ai/automation-jobs/routine-agent";
 import { sendAutomationMessage } from "@/utils/automation-jobs/messaging";
 import { sendNotificationEmail } from "@/utils/email/send-notification-email";
 import { deliverRoutine, getRoutineDestinations } from "./deliver";

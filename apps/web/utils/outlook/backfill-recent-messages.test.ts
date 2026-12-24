@@ -83,6 +83,7 @@ describe("backfillRecentOutlookMessages", () => {
           id: "oldest-message",
           conversationId: "thread-oldest",
         },
+        isNewMessage: true,
       }),
     );
     expect(processHistoryForUser).toHaveBeenNthCalledWith(

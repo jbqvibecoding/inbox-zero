@@ -10,6 +10,10 @@ import {
   isSentByUser,
 } from "@/utils/filebot/is-filebot-email";
 import { processAssistantEmail } from "@/utils/assistant-email/process-assistant-email";
+import {
+  type EmailRoutine,
+  startRoutinesForEmail,
+} from "@/utils/automation-jobs/email-trigger";
 import { getFilableAttachments } from "@/utils/drive/filing-engine";
 import { processAttachmentsForFiling } from "@/utils/drive/process-filing-attachments";
 import { handleOutboundMessage } from "@/utils/reply-tracker/handle-outbound";
@@ -51,7 +55,7 @@ export type SharedProcessHistoryOptions = {
       | "filingPrompt"
       | "filingConfirmationSendEmail"
       | "email"
-    >;
+    > & { automationJobs: EmailRoutine[] };
   logger: Logger;
 };
 
@@ -297,6 +301,22 @@ export async function processHistoryItem(
           results,
           logger,
         });
+      }
+    }
+
+    // Awaited, so a batch of emails stops asking AI about a routine once it
+    // reaches its daily limit.
+    if (options.isNewMessage && emailAccount.automationJobs.length > 0) {
+      try {
+        await startRoutinesForEmail({
+          routines: emailAccount.automationJobs,
+          message: parsedMessage,
+          emailAccount,
+          logger,
+        });
+      } catch (error) {
+        logger.error("Error starting routines for email", { error });
+        captureException(error, { emailAccountId });
       }
     }
 

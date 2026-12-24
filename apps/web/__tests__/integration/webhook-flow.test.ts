@@ -206,6 +206,7 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
 
     const testEmailAccount = {
       ...getEmailAccount({ email: TEST_EMAIL }),
+      automationJobs: [],
       autoCategorizeSenders: false,
       filingEnabled: false,
       filingPrompt: null,

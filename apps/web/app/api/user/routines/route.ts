@@ -59,6 +59,7 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
     timezone: getAccountTimezone(accountTimezone),
     maxRoutines: MAX_ROUTINES,
     routines: routines.map(({ runs: [lastRun], ...routine }) => {
+      const { cronExpression } = routine;
       const timezone = getRoutineTimezone(routine, {
         timezone: accountTimezone,
       });
@@ -66,11 +67,10 @@ async function getData({ emailAccountId }: { emailAccountId: string }) {
       return {
         ...routine,
         timezone,
-        schedule: parseRoutineCron(routine.cronExpression),
-        scheduleDescription: describeRoutineSchedule({
-          cronExpression: routine.cronExpression,
-          timezone,
-        }),
+        schedule: cronExpression ? parseRoutineCron(cronExpression) : null,
+        scheduleDescription: cronExpression
+          ? describeRoutineSchedule({ cronExpression, timezone })
+          : null,
         lastRun: lastRun
           ? {
               status: lastRun.status,

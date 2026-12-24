@@ -55,6 +55,16 @@ const webhookEmailAccountSelect = {
       actions: true,
     },
   },
+  // Routines that start on email
+  automationJobs: {
+    where: { enabled: true, cronExpression: null },
+    select: {
+      id: true,
+      emailFrom: true,
+      emailSubject: true,
+      emailCondition: true,
+    },
+  },
   user: {
     select: {
       aiProvider: true,
@@ -269,8 +279,10 @@ export async function validateWebhookAccount(
   const hasFilingEnabled =
     emailAccount.filingEnabled && !!emailAccount.filingPrompt;
 
-  if (!hasAutomationRules && !hasFilingEnabled) {
-    logger.info("Has no rules enabled and filing not configured");
+  const hasEmailRoutines = emailAccount.automationJobs.length > 0;
+
+  if (!hasAutomationRules && !hasFilingEnabled && !hasEmailRoutines) {
+    logger.info("Has no rules, filing or email routines enabled");
     return { success: false, response: NextResponse.json({ ok: true }) };
   }
 

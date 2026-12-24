@@ -85,6 +85,7 @@ describe("validateWebhookAccount", () => {
           promptText: null,
         },
       ],
+      automationJobs: [],
       user: {
         aiProvider: null,
         aiModel: null,
@@ -261,6 +262,27 @@ describe("validateWebhookAccount", () => {
         expect(result.data.emailAccount).toEqual(emailAccount);
       }
     });
+  });
+
+  it("should succeed when only a routine starts on email", async () => {
+    const emailAccount = createMockEmailAccount({
+      rules: [],
+      automationJobs: [
+        {
+          id: "routine-id",
+          emailFrom: "@acme.com",
+          emailSubject: null,
+          emailCondition: null,
+        },
+      ],
+    });
+
+    vi.mocked(isPremiumRecord).mockReturnValue(true);
+    vi.mocked(hasAiAccess).mockReturnValue(true);
+
+    const result = await validateWebhookAccount(emailAccount, logger);
+
+    expect(result.success).toBe(true);
   });
 
   describe("when access_token is missing", () => {

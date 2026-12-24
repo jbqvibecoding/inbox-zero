@@ -154,10 +154,9 @@ export async function setMemberOrganizationRoutineEnabled({
     select: {
       id: true,
       enabled: true,
-      cronExpression: true,
       timezone: true,
       emailAccount: { select: { timezone: true } },
-      organizationRoutine: { select: { enabled: true } },
+      organizationRoutine: { select: { enabled: true, cronExpression: true } },
     },
   });
   if (!routine?.organizationRoutine) {
@@ -175,7 +174,7 @@ export async function setMemberOrganizationRoutineEnabled({
       ...(isOn &&
         !routine.enabled && {
           nextRunAt: getNextAutomationJobRunAt({
-            cronExpression: routine.cronExpression,
+            cronExpression: routine.organizationRoutine.cronExpression,
             fromDate: new Date(),
             timezone: getRoutineTimezone(routine, routine.emailAccount),
           }),

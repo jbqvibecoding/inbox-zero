@@ -124,7 +124,7 @@ export async function updateRoutine({
   // check-in that was set up in UTC.
   const timezone = scheduleChanged ? null : existing.timezone;
   const nextRunAt =
-    enabled && (scheduleChanged || !existing.enabled)
+    enabled && cronExpression && (scheduleChanged || !existing.enabled)
       ? getNextAutomationJobRunAt({
           cronExpression,
           fromDate: new Date(),
@@ -193,8 +193,11 @@ export async function moveRoutinesToTimezone({
   const fromDate = new Date();
 
   await Promise.all(
-    routines.map(({ id, cronExpression }) =>
-      prisma.automationJob.update({
+    routines.map(({ id, cronExpression }) => {
+      // Starts on email, so it has no next run time.
+      if (!cronExpression) return null;
+
+      return prisma.automationJob.update({
         where: { id },
         data: {
           nextRunAt: getNextAutomationJobRunAt({
@@ -203,8 +206,8 @@ export async function moveRoutinesToTimezone({
             timezone: getAccountTimezone(timezone),
           }),
         },
-      }),
-    ),
+      });
+    }),
   );
 }
 
@@ -213,12 +216,12 @@ export function normalizeRoutinePrompt(prompt: string | null | undefined) {
 }
 
 function getUpdatedCron(
-  cronExpression: string,
+  cronExpression: string | null,
   changes: { days?: RoutineDay[]; time?: string },
 ) {
   if (!changes.days && !changes.time) return cronExpression;
 
-  const current = parseRoutineCron(cronExpression);
+  const current = cronExpression ? parseRoutineCron(cronExpression) : null;
   const days = changes.days ?? current?.days;
   const time = changes.time ?? current?.time;
   if (!days || !time) {

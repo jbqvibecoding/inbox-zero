@@ -9,7 +9,7 @@ import {
   MessagingProvider,
   MessagingRoutePurpose,
 } from "@/generated/prisma/enums";
-import type { RoutineResult } from "@/utils/ai/automation-jobs/run-routine";
+import type { RoutineResult } from "@/utils/ai/automation-jobs/routine-agent";
 import { sendAutomationMessage } from "@/utils/automation-jobs/messaging";
 import { SUPPORTED_AUTOMATION_MESSAGING_PROVIDERS } from "@/utils/automation-jobs/messaging-channel";
 import { formatInUserTimezone } from "@/utils/date";

@@ -107,6 +107,7 @@ describe("LLM use cases", () => {
     [LlmUseCase.CategorizeSendersBulk, "economy"],
     [LlmUseCase.ChatMemoryConsolidation, "default"],
     [LlmUseCase.AssistantPatternSuggestions, "default"],
+    [LlmUseCase.RoutineEmailMatch, "default"],
     [LlmUseCase.AssistantChat, "chat"],
     [LlmUseCase.DraftReply, "draft"],
   ] as const)("delegates %s to getModel with the matching role", (useCase, modelType) => {

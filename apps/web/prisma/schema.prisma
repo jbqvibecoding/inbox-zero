@@ -1965,19 +1965,26 @@ model MessagingRoute {
   @@unique([messagingChannelId, purpose])
 }
 
-// A routine: a scheduled AI briefing on the user's inbox, calendar and follow-ups.
+// A routine: an AI briefing that runs on a schedule, or when a matching email arrives.
 model AutomationJob {
   id        String   @id @default(cuid())
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  name           String
-  enabled        Boolean @default(true)
-  prompt         String? @db.Text // The routine's instructions
-  cronExpression String // On the wall clock of `timezone`
-  timezone       String? // Null follows EmailAccount.timezone
+  name    String
+  enabled Boolean @default(true)
+  prompt  String? @db.Text // The routine's instructions
 
-  nextRunAt DateTime
+  // Null when emails start the routine
+  cronExpression String? // On the wall clock of `timezone`
+  timezone       String? // Null follows EmailAccount.timezone
+  nextRunAt      DateTime?
+
+  // Which emails start the routine. Every filled one must match, and at least
+  // one is filled unless cronExpression is set.
+  emailFrom      String? @db.Text // Comma-separated addresses and domains
+  emailSubject   String? @db.Text // Text the subject contains
+  emailCondition String? @db.Text // Checked by AI
 
   sendEmail  Boolean @default(false)
   // Sent to every connected chat app with a SCHEDULED_CHECK_INS route
@@ -2011,7 +2018,8 @@ model AutomationJobRun {
   createdAt DateTime @default(now())
 
   status       AutomationJobRunStatus @default(PENDING)
-  scheduledFor DateTime
+  scheduledFor DateTime? // Null when an email started the run
+  messageId    String? // The email that started the run
   processedAt  DateTime?
 
   outboundMessage String? @db.Text
@@ -2021,6 +2029,7 @@ model AutomationJobRun {
   automationJob   AutomationJob @relation(fields: [automationJobId], references: [id], onDelete: Cascade)
 
   @@unique([automationJobId, scheduledFor])
+  @@unique([automationJobId, messageId])
   @@index([automationJobId, createdAt])
   @@index([status, createdAt])
 }

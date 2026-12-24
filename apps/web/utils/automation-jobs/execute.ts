@@ -1,16 +1,26 @@
 import { z } from "zod";
+import type { AutomationJob } from "@/generated/prisma/client";
 import { AutomationJobRunStatus } from "@/generated/prisma/enums";
+import type { RoutineResult } from "@/utils/ai/automation-jobs/routine-agent";
+import { aiRunEmailRoutine } from "@/utils/ai/automation-jobs/run-email-routine";
 import { aiRunRoutine } from "@/utils/ai/automation-jobs/run-routine";
-import { gatherRoutineContext } from "@/utils/automation-jobs/context";
+import {
+  gatherEmailRoutineContext,
+  gatherRoutineContext,
+} from "@/utils/automation-jobs/context";
 import {
   deliverRoutine,
   getRoutineDestinations,
 } from "@/utils/automation-jobs/deliver";
+import { findLatestEmailForRoutine } from "@/utils/automation-jobs/email-trigger";
 import { AutomationJobConfigurationError } from "@/utils/automation-jobs/slack";
 import { isStaleAutomationJobRun } from "@/utils/automation-jobs/stale";
 import { saveRoutineResultToThread } from "@/utils/automation-jobs/thread";
 import { createEmailProvider } from "@/utils/email/provider";
+import { isThreadNotFoundError } from "@/utils/email/thread-not-found";
+import type { EmailProvider } from "@/utils/email/types";
 import { SafeError } from "@/utils/error";
+import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { Logger } from "@/utils/logger";
 import { isActivePremium } from "@/utils/premium";
 import prisma from "@/utils/prisma";
@@ -79,7 +89,9 @@ export async function executeAutomationJobRun({
     return new Response("Run already processed", { status: 200 });
   }
 
-  if (isStaleAutomationJobRun({ scheduledFor: run.scheduledFor })) {
+  if (
+    isStaleAutomationJobRun({ scheduledFor: run.scheduledFor ?? run.createdAt })
+  ) {
     const skipped = await prisma.automationJobRun.updateMany({
       where: {
         id: automationJobRunId,
@@ -167,16 +179,11 @@ export async function executeAutomationJobRun({
     });
 
     const now = new Date();
-    const context = await gatherRoutineContext({
+    const result = await getRoutineResult({
+      routine: automationJob,
+      messageId: run.messageId,
       emailAccount,
       emailProvider,
-      now,
-      logger: runLogger,
-    });
-    const result = await aiRunRoutine({
-      routine: automationJob,
-      context,
-      emailAccount,
       now,
       logger: runLogger,
     });
@@ -249,6 +256,74 @@ export async function executeAutomationJobRun({
         : "Automation job execution failed",
       { status: isConfigurationError ? 200 : 500 },
     );
+  }
+}
+
+async function getRoutineResult({
+  routine,
+  messageId,
+  emailAccount,
+  emailProvider,
+  now,
+  logger,
+}: {
+  routine: AutomationJob;
+  messageId: string | null;
+  emailAccount: EmailAccountWithAI & {
+    name: string | null;
+    followUpAwaitingReplyDays: number | null;
+  };
+  emailProvider: EmailProvider;
+  now: Date;
+  logger: Logger;
+}): Promise<RoutineResult> {
+  if (routine.cronExpression) {
+    const context = await gatherRoutineContext({
+      emailAccount,
+      emailProvider,
+      now,
+      logger,
+    });
+    return aiRunRoutine({ routine, context, emailAccount, now, logger });
+  }
+
+  const message = messageId
+    ? await getTriggerEmail({ messageId, emailProvider })
+    : await findLatestEmailForRoutine({
+        routine,
+        emailProvider,
+        emailAccount,
+        logger,
+      });
+  if (!message) {
+    throw new AutomationJobConfigurationError(
+      messageId
+        ? "That email is no longer in your mailbox"
+        : "No recent email matches this routine",
+    );
+  }
+
+  const context = await gatherEmailRoutineContext({
+    message,
+    emailAccountId: emailAccount.id,
+    emailProvider,
+    logger,
+  });
+  return aiRunEmailRoutine({ routine, context, emailAccount, now, logger });
+}
+
+async function getTriggerEmail({
+  messageId,
+  emailProvider,
+}: {
+  messageId: string;
+  emailProvider: EmailProvider;
+}) {
+  try {
+    return await emailProvider.getMessage(messageId);
+  } catch (error) {
+    if (isThreadNotFoundError(error)) return null;
+    throw error;
   }
 }
 

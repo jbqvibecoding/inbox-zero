@@ -1,6 +1,7 @@
 import type { gmail_v1 } from "@googleapis/gmail";
 import type { RuleWithActions } from "@/utils/types";
 import type { EmailAccountForDrafting } from "@/utils/ai/choose-rule/choose-args";
+import type { EmailRoutine } from "@/utils/automation-jobs/email-trigger";
 import type { EmailAccount } from "@/generated/prisma/client";
 
 export const HistoryEventType = {
@@ -29,5 +30,5 @@ export type ProcessHistoryOptions = {
     | "filingPrompt"
     | "filingConfirmationSendEmail"
   > &
-    EmailAccountForDrafting;
+    EmailAccountForDrafting & { automationJobs: EmailRoutine[] };
 };

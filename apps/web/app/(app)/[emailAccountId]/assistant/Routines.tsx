@@ -454,12 +454,14 @@ function getStatusText(routine: Routine, isRunning: boolean) {
     return lastRunText ? `Off · ${lastRunText}` : "Off";
   }
 
-  const nextRunText = `Next ${formatInUserTimezone(
-    new Date(routine.nextRunAt),
-    routine.timezone,
-    "EEE, MMM d 'at' h:mm a",
-  )}`;
-  return lastRunText ? `${nextRunText} · ${lastRunText}` : nextRunText;
+  const nextRunText =
+    routine.nextRunAt &&
+    `Next ${formatInUserTimezone(
+      new Date(routine.nextRunAt),
+      routine.timezone,
+      "EEE, MMM d 'at' h:mm a",
+    )}`;
+  return [nextRunText, lastRunText].filter(Boolean).join(" · ");
 }
 
 function getLastRunText(lastRun: NonNullable<Routine["lastRun"]>) {

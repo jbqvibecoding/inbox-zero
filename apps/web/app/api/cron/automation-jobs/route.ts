@@ -96,7 +96,10 @@ async function enqueueDueBatch(logger: Logger) {
   let skipped = 0;
   let failed = 0;
 
-  for (const job of dueJobs) {
+  for (const { nextRunAt, cronExpression, ...job } of dueJobs) {
+    // Only a routine that starts on email has neither, and it is never due.
+    if (!nextRunAt || !cronExpression) continue;
+
     const jobLogger = logger.with({
       automationJobId: job.id,
       emailAccountId: job.emailAccountId,
@@ -107,8 +110,8 @@ async function enqueueDueBatch(logger: Logger) {
     try {
       runId = await claimDueJobRun({
         automationJobId: job.id,
-        scheduledFor: job.nextRunAt,
-        cronExpression: job.cronExpression,
+        scheduledFor: nextRunAt,
+        cronExpression,
         timezone: getRoutineTimezone(job, job.emailAccount),
         now,
       });

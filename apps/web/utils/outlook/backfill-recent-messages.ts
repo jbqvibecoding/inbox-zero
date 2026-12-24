@@ -95,6 +95,7 @@ export async function backfillRecentOutlookMessages({
             id: message.id,
             conversationId: message.threadId,
           },
+          isNewMessage: true,
           logger: logger.with({ messageId: message.id }),
         });
       } catch (error) {

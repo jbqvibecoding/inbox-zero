@@ -1,5 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
-import type { RoutineResult } from "@/utils/ai/automation-jobs/run-routine";
+import type { RoutineResult } from "@/utils/ai/automation-jobs/routine-agent";
 import prisma from "@/utils/prisma";
 
 export type RoutineRunData = RoutineResult & { name: string; ranAt: string };

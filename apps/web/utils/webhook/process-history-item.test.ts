@@ -24,6 +24,7 @@ import { sendOtpPushNotification } from "@/utils/otp-push";
 import { runRules } from "@/utils/ai/choose-rule/run-rules";
 import { sendMobilePushNotification } from "@/utils/mobile-push";
 import { processAssistantEmail } from "@/utils/assistant-email/process-assistant-email";
+import { startRoutinesForEmail } from "@/utils/automation-jobs/email-trigger";
 import { getFilebotEmail } from "@/utils/filebot/is-filebot-email";
 import { SafeError } from "@/utils/error";
 import type { ParsedMessageHeaders } from "@/utils/types";
@@ -64,6 +65,10 @@ vi.mock("@/utils/assistant-email/process-assistant-email", () => ({
   processAssistantEmail: vi.fn().mockResolvedValue(undefined),
 }));
 
+vi.mock("@/utils/automation-jobs/email-trigger", () => ({
+  startRoutinesForEmail: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/utils/otp-push", () => ({
   sendOtpPushNotification: vi.fn().mockResolvedValue(undefined),
 }));
@@ -93,6 +98,7 @@ describe("Provider Edge Cases", () => {
       filingPrompt: null,
       filingConfirmationSendEmail: true,
       draftReplyConfidence: DraftReplyConfidence.ALL_EMAILS,
+      automationJobs: [],
     };
   }
 
@@ -420,6 +426,95 @@ describe("Provider Edge Cases", () => {
       );
       await expect(processArrival()).resolves.toBeUndefined();
       expect(sendMobilePushNotification).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("Routines that start on email", () => {
+    const routine = {
+      id: "routine-1",
+      emailFrom: "@acme.com",
+      emailSubject: null,
+      emailCondition: null,
+    };
+
+    async function processMessage(
+      options: Partial<Parameters<typeof processHistoryItem>[1]> = {},
+      message = getMockParsedMessage({ internalDate: String(Date.now()) }),
+    ) {
+      await processHistoryItem(
+        { messageId: message.id, message },
+        {
+          ...baseOptions,
+          provider: createMockEmailProvider(),
+          hasAiAccess: true,
+          isNewMessage: true,
+          emailAccount: {
+            ...baseOptions.emailAccount,
+            automationJobs: [routine],
+          },
+          ...options,
+        },
+      );
+      return message;
+    }
+
+    it("starts them for new inbox mail, with or without rules", async () => {
+      const message = await processMessage();
+      await processMessage({ hasAutomationRules: true });
+
+      expect(startRoutinesForEmail).toHaveBeenCalledTimes(2);
+      expect(startRoutinesForEmail).toHaveBeenCalledWith(
+        expect.objectContaining({ routines: [routine], message }),
+      );
+    });
+
+    it("doesn't start them again when a known message changes", async () => {
+      await processMessage({ isNewMessage: false });
+
+      expect(startRoutinesForEmail).not.toHaveBeenCalled();
+    });
+
+    it("doesn't start them on mail the user sent, old mail or unsubscribed senders", async () => {
+      await processMessage({
+        provider: createMockEmailProvider({
+          isSentMessage: vi.fn().mockReturnValue(true),
+        }),
+      });
+      await processMessage(
+        {},
+        getMockParsedMessage({
+          internalDate: String(Date.now() - 48 * 60 * 60 * 1000),
+        }),
+      );
+      vi.mocked(prisma.newsletter.findFirst).mockResolvedValueOnce({
+        id: "unsubscribed",
+      } as never);
+      await processMessage();
+
+      expect(startRoutinesForEmail).not.toHaveBeenCalled();
+    });
+
+    it("still files attachments when starting them fails", async () => {
+      vi.mocked(startRoutinesForEmail).mockRejectedValueOnce(
+        new Error("Database is down"),
+      );
+
+      await processMessage(
+        {
+          emailAccount: {
+            ...baseOptions.emailAccount,
+            automationJobs: [routine],
+            filingEnabled: true,
+            filingPrompt: "File invoices",
+          },
+        },
+        getMockParsedMessage({
+          internalDate: String(Date.now()),
+          attachments: [{ filename: "invoice.pdf" }] as never,
+        }),
+      );
+
+      expect(processAttachmentsForFiling).toHaveBeenCalledOnce();
     });
   });
 

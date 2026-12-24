@@ -293,7 +293,7 @@ export type AccountSettingsSnapshot = {
       instructions: string | null;
       days: Array<(typeof ROUTINE_DAYS)[number]> | null;
       time: string | null;
-      scheduleDescription: string;
+      scheduleDescription: string | null;
       sendEmail: boolean;
       sendToChat: boolean;
       nextRunAt: string | null;
@@ -1011,23 +1011,26 @@ export async function loadAccountSettingsSnapshot(emailAccountId: string) {
     routines: {
       timezone: getAccountTimezone(emailAccount.timezone),
       chatApps: emailAccount.messagingChannels.map(getChatAppLabel),
-      routines: routines.map((routine) => {
-        const schedule = parseRoutineCron(routine.cronExpression);
+      routines: routines.map(({ cronExpression, ...routine }) => {
+        const schedule = cronExpression && parseRoutineCron(cronExpression);
 
         return {
           id: routine.id,
           name: routine.name,
           enabled: routine.enabled,
           instructions: routine.prompt,
-          days: schedule?.days ?? null,
-          time: schedule?.time ?? null,
-          scheduleDescription: describeRoutineSchedule({
-            cronExpression: routine.cronExpression,
-            timezone: getRoutineTimezone(routine, emailAccount),
-          }),
+          days: schedule ? schedule.days : null,
+          time: schedule ? schedule.time : null,
+          scheduleDescription:
+            cronExpression &&
+            describeRoutineSchedule({
+              cronExpression,
+              timezone: getRoutineTimezone(routine, emailAccount),
+            }),
           sendEmail: routine.sendEmail,
           sendToChat: routine.sendToChat,
-          nextRunAt: routine.enabled ? routine.nextRunAt.toISOString() : null,
+          nextRunAt:
+            (routine.enabled && routine.nextRunAt?.toISOString()) || null,
           ...(routine.organizationRoutineId && { managedByOrganization: true }),
         };
       }),
