@@ -154,7 +154,8 @@ export function getEmailAccountForModel(
   overrides: Partial<EmailAccountWithAI> = {},
 ): EmailAccountWithAI {
   return {
-    ...getEmailAccount(overrides),
+    ...getEmailAccount(),
+    ...overrides,
     user: {
       aiProvider: model.provider,
       aiModel: model.model,

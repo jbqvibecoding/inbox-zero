@@ -102,6 +102,19 @@ describe("shouldRunEvalTests", () => {
     });
   });
 
+  it("applies every account override", () => {
+    const emailAccount = getEmailAccountForModel(
+      EVAL_MODEL_CATALOG["gemini-3.1-flash-lite"],
+      { about: "I run a clinic.", timezone: "America/Los_Angeles" },
+    );
+
+    expect(emailAccount).toMatchObject({
+      about: "I run a clinic.",
+      timezone: "America/Los_Angeles",
+      user: { aiModel: "google/gemini-3.1-flash-lite" },
+    });
+  });
+
   it("does not treat unrelated provider keys as valid for openrouter eval presets", () => {
     process.env.RUN_AI_TESTS = "true";
     process.env.EVAL_MODELS = "gemini-3-flash";
