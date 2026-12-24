@@ -614,6 +614,9 @@ export const SquireEmailEditor = forwardRef<
       root.removeEventListener("drop", interceptImageFiles, true);
       root.removeEventListener("click", onClick);
       root.removeEventListener("compositionend", onCompositionEnd);
+      // A StrictMode remount reuses this element. If it kept focus, the next
+      // editor would never see a focus event and couldn't place the caret.
+      root.blur();
       squire.destroy();
       editorRef.current = null;
       setEditor(null);

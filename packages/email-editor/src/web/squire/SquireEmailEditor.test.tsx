@@ -3,6 +3,7 @@ import {
   act,
   cleanup,
   fireEvent,
+  type RenderOptions,
   render,
   screen,
   waitFor,
@@ -449,6 +450,20 @@ describe("Squire email editor", () => {
     );
   });
 
+  it("leaves the caret below a quote after a StrictMode remount", async () => {
+    const { handle, textbox } = await renderEditor(
+      {},
+      { reactStrictMode: true },
+    );
+
+    act(() => {
+      handle().insertQuote("Quoted");
+    });
+
+    const caret = window.getSelection()?.anchorNode ?? null;
+    expect(textbox().lastElementChild?.contains(caret)).toBe(true);
+  });
+
   it("keeps a quote off a line that already has text", async () => {
     const { handle } = await renderEditor({
       initialHtml: "<div>Thanks</div>",
@@ -742,7 +757,10 @@ describe("Squire email editor", () => {
   });
 });
 
-async function renderEditor(props: Partial<EmailEditorProps>) {
+async function renderEditor(
+  props: Partial<EmailEditorProps>,
+  options?: Pick<RenderOptions, "reactStrictMode">,
+) {
   const ref = createRef<EmailEditorHandle>();
   const onStateChange = vi.fn();
   render(
@@ -752,6 +770,7 @@ async function renderEditor(props: Partial<EmailEditorProps>) {
       ref={ref}
       {...props}
     />,
+    options,
   );
   // The Squire engine is loaded lazily, and fills the textbox only once it
   // attaches, which is when it makes the root editable.
