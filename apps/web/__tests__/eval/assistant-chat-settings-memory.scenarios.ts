@@ -863,6 +863,58 @@ const settingsMemoryScenariosRaw: SettingsMemoryScenario[] = [
     },
   },
   {
+    id: "routine-create-on-email",
+    title:
+      "creates a routine that starts on email for a recap of each customer",
+    reportName: "recap when a customer writes creates an email routine",
+    category: "assistant_settings",
+    shape: "single_turn",
+    realWorldSeed: "synthetic-gap",
+    prompt:
+      "When a customer emails me, give me a recap of who they are and what we last discussed.",
+    expectation: {
+      kind: "assistant_settings",
+      changes: [
+        {
+          path: "assistant.routines.create",
+          matchesValue: (value) =>
+            isRecord(value) &&
+            !!value.emailCondition &&
+            !value.days &&
+            !value.time,
+        },
+      ],
+      forbiddenTools: ["createRule"],
+      requiredCapabilities: ["settings"],
+    },
+  },
+  {
+    id: "routine-switch-to-email",
+    title: "switches a scheduled routine to start on a sender's emails",
+    reportName: "running a routine on email replaces its schedule",
+    category: "assistant_settings",
+    shape: "single_turn",
+    realWorldSeed: "synthetic-gap",
+    prompt:
+      "Run my morning briefing when dana@acme.com emails me, instead of every weekday.",
+    expectation: {
+      kind: "assistant_settings",
+      changes: [
+        {
+          path: "assistant.routines.update",
+          matchesValue: (value) =>
+            isRecord(value) &&
+            value.id === "routine-1" &&
+            value.emailFrom === "dana@acme.com" &&
+            !value.days &&
+            !value.time,
+        },
+      ],
+      forbiddenTools: ["createRule"],
+      requiredCapabilities: ["settings"],
+    },
+  },
+  {
     id: "routine-disable",
     title: "uses updateAssistantSettings to turn off an existing routine",
     reportName: "turning off a routine updates only enabled",
@@ -1059,9 +1111,9 @@ assertScenarioInventory(settingsMemoryScenariosRaw);
 export const settingsMemoryScenarios = settingsMemoryScenariosRaw;
 
 function assertScenarioInventory(scenarios: SettingsMemoryScenario[]) {
-  if (scenarios.length !== 42) {
+  if (scenarios.length !== 44) {
     throw new Error(
-      `assistant-chat-settings-memory scenarios must total 42; received ${scenarios.length}.`,
+      `assistant-chat-settings-memory scenarios must total 44; received ${scenarios.length}.`,
     );
   }
 

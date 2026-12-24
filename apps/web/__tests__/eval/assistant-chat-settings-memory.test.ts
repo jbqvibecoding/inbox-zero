@@ -148,11 +148,14 @@ const baseRoutines = [
     name: "Morning briefing",
     enabled: true,
     prompt: "Highlight urgent items.",
-    cronExpression: "0 9 * * 1-5",
+    cronExpression: "0 9 * * 1-5" as string | null,
     timezone: null as string | null,
+    emailFrom: null as string | null,
+    emailSubject: null as string | null,
+    emailCondition: null as string | null,
     sendEmail: false,
     sendToChat: true,
-    nextRunAt: new Date("2026-02-23T17:00:00.000Z"),
+    nextRunAt: new Date("2026-02-23T17:00:00.000Z") as Date | null,
   },
 ];
 let routines: typeof baseRoutines;

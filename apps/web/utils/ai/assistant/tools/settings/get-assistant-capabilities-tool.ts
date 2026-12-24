@@ -36,7 +36,7 @@ export const getAssistantCapabilitiesTool = ({
         if (!snapshot) return { error: "Email account not found" };
 
         return {
-          snapshotVersion: "2026-12-16",
+          snapshotVersion: "2026-12-24",
           account: {
             email: snapshot.email,
             provider,

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { isInvalidStaticFromValue } from "@/utils/ai/rule/rule-condition-descriptions";
+import { hasEmailFilter } from "@/utils/automation-jobs/email-filter";
 import {
   ROUTINE_DAYS,
   ROUTINE_TIME_PATTERN,
@@ -51,12 +52,7 @@ export const createRoutineBody = z
       return;
     }
 
-    const { emailFrom, emailSubject, emailCondition } = routine;
-    if (
-      !emailFrom?.trim() &&
-      !emailSubject?.trim() &&
-      !emailCondition?.trim()
-    ) {
+    if (!hasEmailFilter(routine)) {
       ctx.addIssue({
         code: "custom",
         path: ["emailFrom"],
@@ -64,7 +60,7 @@ export const createRoutineBody = z
           "Fill in at least one, so the routine doesn't run on every email.",
       });
     }
-    if (!hasOnlyAddressesOrDomains(emailFrom)) {
+    if (!hasOnlyAddressesOrDomains(routine.emailFrom)) {
       ctx.addIssue({
         code: "custom",
         path: ["emailFrom"],

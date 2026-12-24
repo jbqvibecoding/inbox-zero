@@ -5,6 +5,7 @@ import { createTestLogger } from "@/__tests__/helpers";
 import { isActivePremium } from "@/utils/premium";
 import { getUserPremium } from "@/utils/user/get";
 import { getAssistantCapabilitiesTool } from "./tools/settings/get-assistant-capabilities-tool";
+import type { UpdateAssistantSettingsLlmInput } from "./tools/settings/shared";
 import { updateAssistantSettingsTool } from "./tools/settings/update-assistant-settings-tool";
 
 vi.mock("@/utils/prisma");
@@ -30,10 +31,23 @@ const morningBriefing = {
   prompt: "Highlight urgent items.",
   cronExpression: "0 8 * * 1-5",
   timezone: null,
+  emailFrom: null,
+  emailSubject: null,
+  emailCondition: null,
   sendEmail: true,
   sendToChat: true,
   nextRunAt: new Date("2026-02-23T16:00:00.000Z"),
   organizationRoutineId: null,
+};
+
+const customerRecap = {
+  ...morningBriefing,
+  id: "routine-2",
+  name: "Customer recap",
+  cronExpression: null,
+  emailFrom: "@acme.com",
+  emailCondition: "It's from a customer",
+  nextRunAt: null,
 };
 
 const organizationBriefing = {
@@ -99,6 +113,9 @@ describe("chat settings tools", () => {
     vi.clearAllMocks();
     mockGetUserPremium.mockResolvedValue({});
     mockIsActivePremium.mockReturnValue(true);
+    prisma.emailAccount.findUnique.mockResolvedValue(
+      baseAccountSnapshot as never,
+    );
     prisma.automationJob.findMany.mockResolvedValue([morningBriefing]);
     prisma.digestItem.count.mockResolvedValue(2);
     prisma.digest.findFirst.mockResolvedValue({
@@ -110,6 +127,7 @@ describe("chat settings tools", () => {
 
   it("returns writable and read-only capability metadata", async () => {
     prisma.emailAccount.findUnique.mockResolvedValue(baseAccountSnapshot);
+    mockRoutines([morningBriefing, customerRecap]);
 
     const toolInstance = getAssistantCapabilitiesTool({
       email: "user@example.com",
@@ -121,7 +139,7 @@ describe("chat settings tools", () => {
     const result = await toolInstance.execute({});
 
     expect(result).toMatchObject({
-      snapshotVersion: "2026-12-16",
+      snapshotVersion: "2026-12-24",
       account: {
         email: "user@example.com",
         provider: "google",
@@ -211,6 +229,16 @@ describe("chat settings tools", () => {
             sendEmail: true,
             sendToChat: true,
             nextRunAt: "2026-02-23T16:00:00.000Z",
+          },
+          {
+            id: "routine-2",
+            days: null,
+            time: null,
+            scheduleDescription: null,
+            emailFrom: "@acme.com",
+            emailSubject: null,
+            emailCondition: "It's from a customer",
+            nextRunAt: null,
           },
         ],
       },
@@ -417,6 +445,156 @@ describe("chat settings tools", () => {
       }),
       select: { id: true },
     });
+  });
+
+  it("creates a routine that starts on matching emails", async () => {
+    prisma.automationJob.count.mockResolvedValue(1);
+    prisma.automationJob.create.mockResolvedValue({ id: "routine-3" } as never);
+
+    const result = await changeRoutine("create", {
+      name: "Customer recap",
+      // Models often fill in fields they don't need.
+      days: null,
+      time: null,
+      emailFrom: "@acme.com, dana@example.com",
+      emailSubject: "",
+      emailCondition: "It's from a customer",
+    });
+
+    expect(result).toMatchObject({ success: true });
+    expect(prisma.automationJob.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        name: "Customer recap",
+        cronExpression: null,
+        nextRunAt: null,
+        emailFrom: "@acme.com, dana@example.com",
+        emailSubject: null,
+        emailCondition: "It's from a customer",
+      }),
+      select: { id: true },
+    });
+  });
+
+  it.each([
+    ["nothing starts it", {}],
+    ["its schedule has no time", { days: WEEKDAYS }],
+    ["every email field is blank", { emailFrom: "", emailCondition: " " }],
+    [
+      "it has a schedule and an email field",
+      { days: WEEKDAYS, time: "08:00", emailSubject: "renewal" },
+    ],
+  ])("refuses a new routine when %s", async (_problem, start) => {
+    const result = await changeRoutine("create", { name: "Recap", ...start });
+
+    expect(result).toEqual({
+      error: expect.stringContaining("Set both days and time, or at least one"),
+    });
+    expect(prisma.automationJob.create).not.toHaveBeenCalled();
+  });
+
+  it("tells the model how to write senders", async () => {
+    const result = await changeRoutine("create", {
+      name: "Recap",
+      emailFrom: "Dana Lee",
+    });
+
+    expect(result).toEqual({
+      error: expect.stringContaining("Use addresses or domains"),
+    });
+  });
+
+  it("switches a routine between a schedule and email", async () => {
+    mockRoutines([morningBriefing]);
+    const toEmail = await changeRoutine("update", {
+      id: "routine-1",
+      emailSubject: "renewal",
+    });
+    mockRoutines([customerRecap]);
+    const toSchedule = await changeRoutine("update", {
+      id: "routine-2",
+      days: ["mon"],
+      time: "09:00",
+    });
+
+    expect(toEmail).toMatchObject({
+      success: true,
+      appliedChanges: [
+        { next: { days: null, time: null, emailSubject: "renewal" } },
+      ],
+    });
+    expect(toSchedule).toMatchObject({
+      success: true,
+      appliedChanges: [
+        {
+          next: {
+            days: ["mon"],
+            time: "09:00",
+            emailFrom: null,
+            emailCondition: null,
+          },
+        },
+      ],
+    });
+    expect(
+      vi
+        .mocked(prisma.automationJob.update)
+        .mock.calls.map(([{ data }]) => data),
+    ).toEqual([
+      expect.objectContaining({
+        cronExpression: null,
+        nextRunAt: null,
+        emailSubject: "renewal",
+      }),
+      expect.objectContaining({
+        cronExpression: "0 9 * * 1",
+        emailFrom: null,
+        emailCondition: null,
+      }),
+    ]);
+  });
+
+  it("clears one email field and keeps the others", async () => {
+    mockRoutines([customerRecap]);
+
+    const result = await changeRoutine("update", {
+      id: "routine-2",
+      emailFrom: "",
+      emailSubject: null,
+    });
+
+    expect(result).toMatchObject({ success: true });
+    expect(prisma.automationJob.update).toHaveBeenCalledWith({
+      where: { id: "routine-2" },
+      data: expect.objectContaining({
+        emailFrom: null,
+        emailCondition: "It's from a customer",
+      }),
+    });
+  });
+
+  it.each([
+    ["clears its last email field", { emailFrom: "", emailCondition: "" }],
+    ["sets only half of a schedule", { time: "09:00" }],
+    [
+      "sets a schedule and an email field",
+      { time: "09:00", emailFrom: "@b.com" },
+    ],
+  ])("changes nothing when an update %s", async (_problem, fields) => {
+    mockRoutines([customerRecap]);
+
+    const result = await updateSettings([
+      { path: "assistant.meetingBriefs.enabled", value: false },
+      {
+        path: "assistant.routines.update",
+        value: { id: "routine-2", ...fields },
+      },
+    ]);
+
+    expect(result).toEqual({
+      error: expect.stringContaining("Set both days and time, or at least one"),
+    });
+    expect(prisma.emailAccount.update).not.toHaveBeenCalled();
+    expect(prisma.automationJob.update).not.toHaveBeenCalled();
   });
 
   it("refuses a chat-only routine when no chat app has Routines on", async () => {
@@ -828,3 +1006,26 @@ describe("chat settings tools", () => {
     });
   });
 });
+
+function changeRoutine(change: "create" | "update", value: unknown) {
+  return updateSettings([{ path: `assistant.routines.${change}`, value }]);
+}
+
+function updateSettings(changes: UpdateAssistantSettingsLlmInput["changes"]) {
+  return updateAssistantSettingsTool({
+    email: "user@example.com",
+    emailAccountId: "email-account-1",
+    userId: "user-1",
+    logger,
+  }).execute({ changes }, {} as never);
+}
+
+function mockRoutines(
+  routines: Array<typeof morningBriefing | typeof customerRecap>,
+) {
+  prisma.automationJob.findMany.mockResolvedValue(routines as never);
+  prisma.automationJob.findFirst.mockResolvedValue({
+    ...routines[0],
+    emailAccount: { timezone: "America/Los_Angeles" },
+  } as never);
+}

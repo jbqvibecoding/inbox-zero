@@ -311,6 +311,40 @@ describe.runIf(shouldRunEval)("Eval: assistant chat rule creation", () => {
       expect(pass).toBe(true);
     }, 120_000);
 
+    test("creates a rule rather than a routine to act on matching email", async () => {
+      const request =
+        "Whenever a customer emails me, label it Customers and draft a reply.";
+      const { toolCalls, actual } = await runAssistantChat({
+        emailAccount,
+        messages: [{ role: "user", content: request }],
+      });
+
+      const createCall = getLastMatchingToolCall(
+        toolCalls,
+        "createRule",
+        isCreateRuleInput,
+      )?.input;
+
+      const pass =
+        !!createCall &&
+        hasLabelAction(createCall.actions, "Customers") &&
+        hasActionType(createCall.actions, ActionType.DRAFT_EMAIL) &&
+        !toolCalls.some(
+          (toolCall) => toolCall.toolName === "updateAssistantSettings",
+        );
+
+      evalReporter.record({
+        testName: "act on matching email with a rule, not a routine",
+        model: model.label,
+        pass,
+        actual: createCall
+          ? `${actual} | actions=${summarizeActionTypes(createCall.actions)}`
+          : actual,
+      });
+
+      expect(pass).toBe(true);
+    }, 120_000);
+
     test("holds a forward for approval when the user asks to be asked first", async () => {
       const request =
         "Create a rule called Invoices that forwards vendor invoices to accountant@example.com, but ask me before forwarding each one.";

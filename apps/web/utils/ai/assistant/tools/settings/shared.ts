@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Prisma } from "@/generated/prisma/client";
+import { updateRoutineBody } from "@/utils/actions/routines.validation";
 import type { Logger } from "@/utils/logger";
 import prisma from "@/utils/prisma";
 import { posthogCaptureEvent } from "@/utils/posthog";
@@ -11,6 +12,11 @@ import {
 import { SUPPORTED_AUTOMATION_MESSAGING_PROVIDERS } from "@/utils/automation-jobs/messaging-channel";
 import { getMessagingRouteWhere } from "@/utils/messaging/routes";
 import { getRoutineTimezone } from "@/utils/automation-jobs/cron";
+import {
+  hasEmailFilter,
+  NO_EMAIL_FILTER,
+} from "@/utils/automation-jobs/email-filter";
+import { MAX_EMAIL_RUNS_PER_DAY } from "@/utils/automation-jobs/email-runs";
 import {
   canUseRoutines,
   createRoutine,
@@ -31,6 +37,9 @@ import {
   getEstimatedDigestDeliveryAt,
 } from "@/utils/digest/schedule";
 
+const ROUTINE_START_ERROR =
+  "Set both days and time, or at least one of emailFrom, emailSubject and emailCondition. A routine can't start both ways.";
+
 const routineFieldSchemas = {
   name: z
     .string()
@@ -43,11 +52,25 @@ const routineFieldSchemas = {
     .max(4000)
     .nullish()
     .describe("What the routine should report, in the user's own words."),
-  days: z.array(z.enum(ROUTINE_DAYS)).min(1).describe("Days the routine runs."),
+  days: z
+    .array(z.enum(ROUTINE_DAYS))
+    .min(1)
+    .nullish()
+    .describe("Days a scheduled routine runs."),
   time: z
     .string()
     .regex(ROUTINE_TIME_PATTERN)
+    .nullish()
     .describe("24-hour HH:MM in assistant.routines.timezone."),
+  emailFrom: updateRoutineBody.shape.emailFrom.describe(
+    "Sender addresses or domains, comma-separated, such as jane@example.com, @acme.com.",
+  ),
+  emailSubject: updateRoutineBody.shape.emailSubject.describe(
+    "Text the subject contains.",
+  ),
+  emailCondition: updateRoutineBody.shape.emailCondition.describe(
+    "Condition AI checks on each email that passes emailFrom and emailSubject, such as: It's from a customer. Leave out when those two are enough.",
+  ),
   sendEmail: z
     .boolean()
     .nullish()
@@ -66,12 +89,8 @@ const routineUpdateSchema = z
   .object({
     id: z.string().min(1).describe("Routine id from assistant.routines."),
     enabled: z.boolean().nullish().describe("Turn the routine on or off."),
+    ...routineFieldSchemas,
     name: routineFieldSchemas.name.nullish(),
-    instructions: routineFieldSchemas.instructions,
-    days: routineFieldSchemas.days.nullish(),
-    time: routineFieldSchemas.time.nullish(),
-    sendEmail: routineFieldSchemas.sendEmail,
-    sendToChat: routineFieldSchemas.sendToChat,
   })
   .describe("Fields to change on an existing routine.");
 
@@ -294,6 +313,9 @@ export type AccountSettingsSnapshot = {
       days: Array<(typeof ROUTINE_DAYS)[number]> | null;
       time: string | null;
       scheduleDescription: string | null;
+      emailFrom: string | null;
+      emailSubject: string | null;
+      emailCondition: string | null;
       sendEmail: boolean;
       sendToChat: boolean;
       nextRunAt: string | null;
@@ -402,6 +424,9 @@ const routineSnapshotSelect = {
   prompt: true,
   cronExpression: true,
   timezone: true,
+  emailFrom: true,
+  emailSubject: true,
+  emailCondition: true,
   sendEmail: true,
   sendToChat: true,
   nextRunAt: true,
@@ -854,8 +879,7 @@ export function getWritableCapabilities(snapshot: AccountSettingsSnapshot) {
       canWrite: true,
       value: snapshot.routines,
       writePaths: ["assistant.routines.create", "assistant.routines.update"],
-      description:
-        "Scheduled AI briefings on the user's inbox, calendar and follow-ups. assistant.routines.create takes { name, instructions?, days, time, sendEmail?, sendToChat? }. assistant.routines.update takes { id } plus only the fields to change, and enabled to turn a routine on or off. days are mon, tue, wed, thu, fri, sat, sun; time is 24-hour HH:MM in timezone. sendToChat goes to every app in chatApps; when both delivery fields are left out, a new routine uses chat if chatApps is not empty, otherwise email. Every result is also saved to the routine's own chat thread in the app, so both delivery fields can be false. sendToChat needs at least one app in chatApps. Routines with managedByOrganization belong to the user's organization: they can only be turned on or off, by the user, in the Routines tab. Routines can only be deleted in the Routines tab.",
+      description: `AI runs that read the user's mailbox and calendar and report back. Each starts on a schedule (days and time) or when an email arrives that meets every email field set (emailFrom, emailSubject, emailCondition), at most ${MAX_EMAIL_RUNS_PER_DAY} times in 24 hours. A routine only reports: to label, archive, draft or forward matching email, create a rule instead. assistant.routines.create takes { name, instructions?, sendEmail?, sendToChat? } plus { days, time } or at least one email field. assistant.routines.update takes { id } plus only the fields to change, and enabled to turn a routine on or off. Setting fields of the other kind changes how it starts; an empty email field is cleared. days are mon, tue, wed, thu, fri, sat, sun; time is 24-hour HH:MM in timezone. emailFrom: sender addresses or domains, comma-separated, such as jane@example.com, @acme.com. emailSubject: text the subject contains. emailCondition: condition AI checks on each email that passes emailFrom and emailSubject, such as: It's from a customer. Leave out when those two are enough. sendToChat goes to every app in chatApps; when both delivery fields are left out, a new routine uses chat if chatApps is not empty, otherwise email. Every result is also saved to the routine's own chat thread in the app, so both delivery fields can be false. sendToChat needs at least one app in chatApps. Routines with managedByOrganization belong to the user's organization: they can only be turned on or off, by the user, in the Routines tab. Routines can only be deleted in the Routines tab.`,
     },
     {
       path: "assistant.draftKnowledgeBase",
@@ -1027,6 +1051,9 @@ export async function loadAccountSettingsSnapshot(emailAccountId: string) {
               cronExpression,
               timezone: getRoutineTimezone(routine, emailAccount),
             }),
+          emailFrom: routine.emailFrom,
+          emailSubject: routine.emailSubject,
+          emailCondition: routine.emailCondition,
           sendEmail: routine.sendEmail,
           sendToChat: routine.sendToChat,
           nextRunAt:
@@ -1087,12 +1114,14 @@ function resolveRoutineCreate({
     };
   }
 
+  const start = getRoutineStart(value);
+  if (!start) return { error: ROUTINE_START_ERROR };
+
   const hasDeliveryChoice = value.sendEmail != null || value.sendToChat != null;
   const routine = {
     name: value.name,
     prompt: value.instructions?.trim() || null,
-    days: value.days,
-    time: value.time,
+    ...start,
     sendEmail: hasDeliveryChoice
       ? Boolean(value.sendEmail)
       : snapshot.chatApps.length === 0,
@@ -1104,10 +1133,7 @@ function resolveRoutineCreate({
   if (deliveryError) return { error: deliveryError };
 
   return {
-    operation: {
-      type: "create",
-      routine: { ...routine, trigger: "schedule" },
-    } satisfies RoutineOperation,
+    operation: { type: "create", routine } satisfies RoutineOperation,
     previous: null,
     next: routine,
     needsPremium: true,
@@ -1142,9 +1168,15 @@ function resolveRoutineUpdate({
     instructions: routine.instructions,
     days: routine.days,
     time: routine.time,
+    emailFrom: routine.emailFrom,
+    emailSubject: routine.emailSubject,
+    emailCondition: routine.emailCondition,
     sendEmail: routine.sendEmail,
     sendToChat: routine.sendToChat,
   };
+  const setsSchedule = Boolean(value.days || value.time);
+  const startsOnEmail =
+    hasEmailFilter(value) || (hasEmailFilter(routine) && !setsSchedule);
   const next = {
     enabled: value.enabled ?? current.enabled,
     name: value.name ?? current.name,
@@ -1152,11 +1184,27 @@ function resolveRoutineUpdate({
       value.instructions === undefined
         ? current.instructions
         : value.instructions?.trim() || null,
-    days: value.days ?? current.days,
-    time: value.time ?? current.time,
+    days: startsOnEmail ? null : (value.days ?? current.days),
+    time: startsOnEmail ? null : (value.time ?? current.time),
+    ...(startsOnEmail
+      ? {
+          emailFrom: getNextText(value.emailFrom, current.emailFrom),
+          emailSubject: getNextText(value.emailSubject, current.emailSubject),
+          emailCondition: getNextText(
+            value.emailCondition,
+            current.emailCondition,
+          ),
+        }
+      : NO_EMAIL_FILTER),
     sendEmail: value.sendEmail ?? current.sendEmail,
     sendToChat: value.sendToChat ?? current.sendToChat,
   };
+  // An old check-in's schedule can lack a single time. It stays as it is until
+  // days or time are set.
+  const hasStart = startsOnEmail
+    ? hasEmailFilter(next) && !setsSchedule
+    : !setsSchedule || Boolean(next.days && next.time);
+  if (!hasStart) return { error: ROUTINE_START_ERROR };
   if (areValuesEqual(current, next)) return null;
 
   // Checked only when delivery or the on switch changes, so a routine whose
@@ -1178,8 +1226,12 @@ function resolveRoutineUpdate({
         enabled: value.enabled ?? undefined,
         name: value.name ?? undefined,
         prompt: value.instructions,
+        trigger: startsOnEmail ? "email" : "schedule",
         days: value.days ?? undefined,
         time: value.time ?? undefined,
+        emailFrom: value.emailFrom,
+        emailSubject: value.emailSubject,
+        emailCondition: value.emailCondition,
         sendEmail: value.sendEmail ?? undefined,
         sendToChat: value.sendToChat ?? undefined,
       },
@@ -1188,6 +1240,27 @@ function resolveRoutineUpdate({
     next,
     needsPremium: next.enabled,
   };
+}
+
+// The given fields start a routine in one way: on a schedule or on email.
+function getRoutineStart({
+  days,
+  time,
+  emailFrom,
+  emailSubject,
+  emailCondition,
+}: z.infer<typeof routineCreateSchema>) {
+  const emailFilter = { emailFrom, emailSubject, emailCondition };
+  if (hasEmailFilter(emailFilter)) {
+    return days || time ? null : { trigger: "email" as const, ...emailFilter };
+  }
+  return days && time ? { trigger: "schedule" as const, days, time } : null;
+}
+
+// Models often send null for fields they leave alone, so only an empty text
+// clears one.
+function getNextText(value: string | null | undefined, current: string | null) {
+  return value == null ? current : value.trim() || null;
 }
 
 function getRoutineDeliveryError(

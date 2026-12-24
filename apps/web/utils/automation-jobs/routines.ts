@@ -3,6 +3,11 @@ import {
   getRoutineTimezone,
 } from "@/utils/automation-jobs/cron";
 import {
+  hasEmailFilter,
+  NO_EMAIL_FILTER,
+  type RoutineEmailFilter,
+} from "@/utils/automation-jobs/email-filter";
+import {
   buildRoutineCron,
   parseRoutineCron,
   type RoutineDay,
@@ -19,12 +24,6 @@ export const MAX_ROUTINES = 10;
 const MANAGED_BY_ORGANIZATION_ERROR =
   "This routine is managed by your organization. You can turn it on or off, but only an organization admin can change it.";
 
-const NO_EMAIL_FILTER = {
-  emailFrom: null,
-  emailSubject: null,
-  emailCondition: null,
-};
-
 export type RoutineFields = {
   name: string;
   prompt?: string | null;
@@ -33,12 +32,6 @@ export type RoutineFields = {
 };
 
 export type RoutineSchedule = { days: RoutineDay[]; time: string };
-
-type RoutineEmailFilter = {
-  emailFrom?: string | null;
-  emailSubject?: string | null;
-  emailCondition?: string | null;
-};
 
 export async function canUseRoutines(userId: string) {
   return isActivePremium(await getUserPremium({ userId }));
@@ -261,18 +254,17 @@ export function normalizeRoutinePrompt(prompt: string | null | undefined) {
 }
 
 function getEmailFilter(fields: RoutineEmailFilter) {
-  const filter = {
-    emailFrom: fields.emailFrom?.trim() || null,
-    emailSubject: fields.emailSubject?.trim() || null,
-    emailCondition: fields.emailCondition?.trim() || null,
-  };
-  if (!filter.emailFrom && !filter.emailSubject && !filter.emailCondition) {
+  if (!hasEmailFilter(fields)) {
     throw new SafeError(
       "Set a sender, a subject or a condition, so the routine doesn't run on every email",
     );
   }
 
-  return filter;
+  return {
+    emailFrom: fields.emailFrom?.trim() || null,
+    emailSubject: fields.emailSubject?.trim() || null,
+    emailCondition: fields.emailCondition?.trim() || null,
+  };
 }
 
 function getUpdatedCron(
