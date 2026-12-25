@@ -134,7 +134,8 @@ describe.skipIf(!RUN_DB_TESTS)(
       expect(runs.map((run) => run.automationJobId)).toEqual([scheduled.id]);
       const routines = await prisma.automationJob.findMany({
         where: { emailAccountId },
-        orderBy: { createdAt: "asc" },
+        // Not by creation time, which is the same for both on the frozen clock.
+        orderBy: { name: "asc" },
         select: { name: true, nextRunAt: true },
       });
       expect(routines).toEqual([

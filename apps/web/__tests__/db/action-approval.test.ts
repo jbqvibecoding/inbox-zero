@@ -280,6 +280,12 @@ describe.skipIf(!RUN_DB_TESTS)(
       expect(
         await getStopAskingSuggestions({ emailAccountId: owner.id }),
       ).toEqual([]);
+      // Saved in the background, so wait before the next test deletes the rule.
+      await vi.waitFor(async () =>
+        expect(
+          await prisma.ruleHistory.count({ where: { ruleId: rule.id } }),
+        ).toBe(1),
+      );
     });
 
     test("a rejection ends the streak", async () => {
