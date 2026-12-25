@@ -324,6 +324,43 @@ describe("sendApprovalRequests", () => {
     ).resolves.toBeUndefined();
     expect(prisma.executedAction.update).not.toHaveBeenCalled();
   });
+
+  it("still posts and stores the other cards when one fails", async () => {
+    prisma.messagingChannel.findMany.mockResolvedValue([slackChannel] as any);
+    vi.mocked(postMessageWithJoin)
+      .mockResolvedValueOnce("1700000000.000100")
+      .mockRejectedValueOnce(new Error("Slack down"))
+      .mockResolvedValueOnce("1700000000.000300");
+
+    await sendApprovalRequests({
+      emailAccountId: "account-1",
+      ruleName: "Receipts",
+      actions: ["first", "failing", "last"].map((id) => ({
+        ...forwardAction,
+        id,
+      })),
+      email,
+      logger,
+    });
+
+    const stored = vi
+      .mocked(prisma.executedAction.update)
+      .mock.calls.map(([args]) => args);
+    expect(stored).toEqual([
+      {
+        where: { id: "first" },
+        data: { approvalNotifications: [slackDelivery] },
+      },
+      {
+        where: { id: "last" },
+        data: {
+          approvalNotifications: [
+            { ...slackDelivery, providerMessageId: "1700000000.000300" },
+          ],
+        },
+      },
+    ]);
+  });
 });
 
 describe("handleApprovalRequestAction", () => {

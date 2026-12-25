@@ -424,25 +424,34 @@ async function postApprovalRequestsToChannel({
     }> = [];
     // One at a time, so the cards arrive in the rule's action order.
     for (const action of actions) {
-      const posted = await post(
-        buildApprovalRequestCard({
-          action,
-          ruleName,
-          email,
-          emailAccountId,
-          provider: channel.provider,
-        }),
-      );
-      if (!posted) continue;
+      try {
+        const posted = await post(
+          buildApprovalRequestCard({
+            action,
+            ruleName,
+            email,
+            emailAccountId,
+            provider: channel.provider,
+          }),
+        );
+        if (!posted) continue;
 
-      deliveries.push({
-        actionId: action.id,
-        delivery: {
-          messagingChannelId: channel.id,
-          provider: channel.provider,
-          ...posted,
-        },
-      });
+        deliveries.push({
+          actionId: action.id,
+          delivery: {
+            messagingChannelId: channel.id,
+            provider: channel.provider,
+            ...posted,
+          },
+        });
+      } catch (error) {
+        // A card's buttons only work once it's stored, so a failure here must
+        // not lose the cards that were posted.
+        log.error("Failed to post an approval request", {
+          executedActionId: action.id,
+          error,
+        });
+      }
     }
     return deliveries;
   } catch (error) {
