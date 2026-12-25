@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import prisma from "@/utils/__mocks__/prisma";
 import {
   createTestLogger,
   getEmailAccount,
   getMockMessage,
 } from "@/__tests__/helpers";
-import { AutomationJobRunStatus } from "@/generated/prisma/enums";
 import { aiFindRoutinesForEmail } from "@/utils/ai/automation-jobs/match-email";
 import {
   createEmailRun,
@@ -180,7 +178,7 @@ describe("startRoutinesForEmail", () => {
     expect(enqueueAutomationJobRun).not.toHaveBeenCalled();
   });
 
-  it("marks a run failed when it can't be queued, and still starts the others", async () => {
+  it("still starts the others when one can't be queued", async () => {
     vi.mocked(enqueueAutomationJobRun).mockRejectedValueOnce(
       new Error("Queue is down"),
     );
@@ -190,11 +188,9 @@ describe("startRoutinesForEmail", () => {
       createRoutine("second", { emailFrom: "@acme.com" }),
     ]);
 
-    expect(prisma.automationJobRun.update).toHaveBeenCalledExactlyOnceWith({
-      where: { id: "run-of-first" },
-      data: expect.objectContaining({ status: AutomationJobRunStatus.FAILED }),
-    });
-    expect(enqueueAutomationJobRun).toHaveBeenCalledTimes(2);
+    expect(enqueueAutomationJobRun).toHaveBeenLastCalledWith(
+      expect.objectContaining({ automationJobRunId: "run-of-second" }),
+    );
   });
 });
 

@@ -1,7 +1,6 @@
 import sortBy from "lodash/sortBy";
 import { env } from "@/env";
 import type { AutomationJob } from "@/generated/prisma/client";
-import { AutomationJobRunStatus } from "@/generated/prisma/enums";
 import { aiFindRoutinesForEmail } from "@/utils/ai/automation-jobs/match-email";
 import { matchesStaticRule } from "@/utils/ai/choose-rule/match-rules";
 import {
@@ -15,7 +14,6 @@ import { isWhitelistedSender } from "@/utils/email/whitelist";
 import { isFromUserAddress } from "@/utils/filebot/is-filebot-email";
 import type { EmailAccountWithAI } from "@/utils/llms/types";
 import type { Logger } from "@/utils/logger";
-import prisma from "@/utils/prisma";
 import type { ParsedMessage } from "@/utils/types";
 
 const RECENT_INBOX_LIMIT = 20;
@@ -137,14 +135,6 @@ async function startRoutine({
     runLogger.info("Queued routine for email");
   } catch (error) {
     runLogger.error("Failed to queue routine for email", { error });
-    await prisma.automationJobRun.update({
-      where: { id: runId },
-      data: {
-        status: AutomationJobRunStatus.FAILED,
-        processedAt: new Date(),
-        error: "Failed to enqueue automation job run",
-      },
-    });
   }
 }
 

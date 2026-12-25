@@ -138,17 +138,6 @@ async function enqueueDueBatch(logger: Logger) {
     } catch (error) {
       failed += 1;
       jobLogger.error("Failed to enqueue automation job run", { error, runId });
-
-      if (runId) {
-        await prisma.automationJobRun.update({
-          where: { id: runId },
-          data: {
-            status: AutomationJobRunStatus.FAILED,
-            processedAt: new Date(),
-            error: "Failed to enqueue automation job run",
-          },
-        });
-      }
     }
   }
 
