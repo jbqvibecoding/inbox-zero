@@ -14,6 +14,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { once } from "node:events";
+import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestLogger } from "@/__tests__/helpers";
 
@@ -153,8 +154,24 @@ vi.mock("ioredis", () => ({
   },
 }));
 
+vi.mock("@/utils/middleware", async () => {
+  const { createWithErrorTestMiddleware } = await vi.importActual<
+    typeof import("@/__tests__/helpers")
+  >("@/__tests__/helpers");
+
+  return createWithErrorTestMiddleware();
+});
+vi.mock("@/utils/ai/assistant/consolidate-chat-memories", () => ({
+  getEmailAccountsToTidyChatMemories: async () => ["account-1"],
+}));
+vi.mock("@/utils/assistant-suggestions/find-repeated-tasks", () => ({
+  getEmailAccountsToFindRepeatedTasks: async () => ["account-1"],
+}));
+
 const RUN_INTEGRATION_TESTS = process.env.RUN_INTEGRATION_TESTS === "true";
+const CRON_SECRET = "cron-test-secret";
 const TEST_ENV_KEYS = [
+  "CRON_SECRET",
   "INTERNAL_API_KEY",
   "INTERNAL_API_URL",
   "QSTASH_TOKEN",
@@ -257,6 +274,46 @@ describe.skipIf(!RUN_INTEGRATION_TESTS)(
       });
     });
 
+    it.each([
+      {
+        job: "chat-memory-consolidation",
+        importRoute: () =>
+          import("@/app/api/cron/chat-memory-consolidation/route"),
+      },
+      {
+        job: "assistant-patterns",
+        importRoute: () => import("@/app/api/cron/assistant-patterns/route"),
+      },
+    ])("runs the nightly $job job with the default worker queues", async ({
+      job,
+      importRoute,
+    }) => {
+      const serverInfo = await startTestServer(capturedRequests);
+      server = serverInfo.server;
+      setWorkerTestEnv(serverInfo.port);
+
+      const { startWorkerRuntime } = await import(
+        "../../../worker/src/runtime.mjs"
+      );
+      runtime = await startWorkerRuntime();
+
+      const { GET } = await importRoute();
+      const response = await GET(
+        new NextRequest(`http://localhost:3000/api/cron/${job}`, {
+          headers: { authorization: `Bearer ${CRON_SECRET}` },
+        }),
+        {} as never,
+      );
+
+      await expect(response.json()).resolves.toMatchObject({ enqueued: 1 });
+      expect(capturedRequests).toHaveLength(1);
+      expect(capturedRequests[0]).toMatchObject({
+        body: { emailAccountId: "account-1" },
+        method: "POST",
+        url: `/api/cron/${job}/account`,
+      });
+    });
+
     it("honors custom worker queue configuration", async () => {
       const serverInfo = await startTestServer(capturedRequests);
       server = serverInfo.server;
@@ -340,6 +397,7 @@ function setWorkerTestEnv(
     workerQueues?: string;
   },
 ) {
+  process.env.CRON_SECRET = CRON_SECRET;
   process.env.INTERNAL_API_KEY = "worker-test-key";
   process.env.INTERNAL_API_URL = `http://127.0.0.1:${port}`;
   process.env.QSTASH_TOKEN = "";

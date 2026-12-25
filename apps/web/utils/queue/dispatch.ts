@@ -23,6 +23,8 @@ export async function enqueueBackgroundJob<T>({
     delaySeconds?: number;
   };
   qstash: {
+    // The BullMQ worker only runs the queues it lists, so add new ones to
+    // DEFAULT_QUEUES in apps/worker/src/runtime.mjs.
     queueName: string;
     parallelism: number;
     path: string;

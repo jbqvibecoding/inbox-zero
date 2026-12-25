@@ -10,6 +10,8 @@ const DEFAULT_QUEUES = [
   { name: "email-digest-all", concurrency: 3 },
   { name: "email-inbox-health-all", concurrency: 3 },
   { name: "draft-cleanup", concurrency: 3 },
+  { name: "chat-memory-consolidation", concurrency: 3 },
+  { name: "assistant-patterns", concurrency: 3 },
 ];
 
 export async function startWorkerRuntime({
