@@ -75,8 +75,8 @@ export default function RoutineEmail({
 
             <Section className="px-8 pb-8">
               <Text className="text-xs text-gray-500 mt-0 mb-2">
-                You're receiving this because you set up the {routineName}{" "}
-                routine in Inbox Zero.
+                You're receiving this because the {routineName} routine is on in
+                Inbox Zero.
               </Text>
               <Text className="text-xs text-gray-500 mt-0 mb-0">
                 <Link

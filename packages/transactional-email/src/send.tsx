@@ -585,9 +585,8 @@ export const sendInvoiceEmail = async ({
     tags: [{ name: "category", value: "invoice" }],
   });
 
-// Routines are messages the user scheduled for themselves, so the summary
-// email unsubscribe header would turn off the wrong thing. The email links to
-// the routine settings instead.
+// The summary email unsubscribe header would turn off the wrong thing, so the
+// email links to the routine settings instead, where each one can be turned off.
 export const sendRoutineEmail = async ({
   from,
   to,
